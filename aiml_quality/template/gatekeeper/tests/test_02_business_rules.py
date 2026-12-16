@@ -1,12 +1,12 @@
-"""Özel / çapraz kolon iş kuralları (Pandas).
+"""Custom / cross-column business rules (pandas).
 
-Kurallar: configs/gatekeeper_rules.yaml -> business_rules
-  * 'expression' kuralları sadece YAML ile eklenir.
-  * 'custom' kurallar için gatekeeper/validators/business_validator.py içinde
-    @BusinessValidator.register("ad") ile fonksiyon yazıp YAML'dan çağırın.
+Rules: configs/gatekeeper_rules.yaml -> business_rules
+  * 'expression' rules are added through YAML only.
+  * For 'custom' rules, write a function in gatekeeper/validators/business_validator.py,
+    register it with @BusinessValidator.register("name") and reference it from YAML.
 
-YAML ile ifade edilemeyen tek seferlik bir kural gerekiyorsa en alttaki
-örnekteki gibi doğrudan bir test de yazabilirsiniz.
+If you need a one-off rule that cannot be expressed in YAML, you can also
+write a test directly, as in the example at the bottom.
 """
 
 import pytest
@@ -25,12 +25,12 @@ def test_business_rule(rule, business_validator, record_property):
 
 
 # ---------------------------------------------------------------------------
-# Örnek: koda gömülü özel kural şablonu. severity marker'ı karar motoruna iletilir.
+# Example: an inline custom rule. The severity marker is passed to the decision engine.
 # ---------------------------------------------------------------------------
-@pytest.mark.severity("KOŞULLU GO")
+@pytest.mark.severity("CONDITIONAL GO")
 def test_example_inline_rule_tenure_consistency(dataset, record_property):
-    """tenure_months, signup_date ile last_activity_date arasındaki aydan büyük olmamalı."""
+    """tenure_months must not exceed the months between signup_date and last_activity_date."""
     months_between = (dataset["last_activity_date"] - dataset["signup_date"]).dt.days / 30.44
     violations = int((dataset["tenure_months"] > months_between.round() + 1).sum())
-    record_property("message", f"{violations} satırda tenure_months tarih aralığıyla tutarsız")
-    assert violations == 0, f"{violations} satırda tenure_months tutarsız"
+    record_property("message", f"{violations} rows have tenure_months inconsistent with the date range")
+    assert violations == 0, f"{violations} rows have inconsistent tenure_months"

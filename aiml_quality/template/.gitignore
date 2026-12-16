@@ -5,13 +5,13 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# Veri ve modeller (büyük / hassas olabilir - gerekirse DVC vb. kullanın)
+# Data and models (may be large / sensitive - use DVC or similar if needed)
 data/*
 !data/.gitkeep
 models/*
 !models/.gitkeep
 
-# Üretilen raporlar
+# Generated reports
 reports/gatekeeper/*
 !reports/gatekeeper/.gitkeep
 reports/watcher/*

@@ -1,8 +1,8 @@
-"""Great Expectations (v1.x) sarmalayıcı.
+"""Great Expectations (v1.x) wrapper.
 
-YAML'daki her kural, gx.expectations altındaki bir Expectation sınıfına
-çevrilir ve geçici (ephemeral) bir GX context içinde DataFrame üzerinde çalıştırılır.
-Böylece projede great_expectations/ klasörü veya kalıcı context gerekmez.
+Each YAML rule is turned into an Expectation class from gx.expectations
+and run against the DataFrame inside an ephemeral GX context, so the
+project needs no great_expectations/ folder or persistent context.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pandas as pd
 
 from gatekeeper.validators.result import ValidationResult
 
-# GX'in anonim kullanım istatistiği göndermesini kapat
+# Disable GX anonymous usage statistics
 os.environ.setdefault("GX_ANALYTICS_ENABLED", "False")
 
 import great_expectations as gx  # noqa: E402
@@ -26,7 +26,7 @@ def _to_class_name(snake: str) -> str:
 
 
 class GXValidator:
-    """DataFrame'i bir kez GX batch'ine bağlar, kuralları tek tek çalıştırır."""
+    """Binds the DataFrame to a GX batch once and runs rules one by one."""
 
     def __init__(self, df: pd.DataFrame, name: str = "gatekeeper"):
         self.df = df
@@ -42,8 +42,8 @@ class GXValidator:
         cls = getattr(gx.expectations, class_name, None)
         if cls is None:
             raise ValueError(
-                f"Bilinmeyen GX expectation: '{expectation}' ({class_name}). "
-                "Geçerli adlar: https://greatexpectations.io/expectations/"
+                f"Unknown GX expectation: '{expectation}' ({class_name}). "
+                "Valid names: https://greatexpectations.io/expectations/"
             )
         return cls(**(kwargs or {}))
 
@@ -69,15 +69,15 @@ class GXValidator:
         if result.success:
             message = "OK"
         elif "exception" in details:
-            message = f"GX hatası: {details['exception']}"
+            message = f"GX error: {details['exception']}"
         elif "unexpected_count" in details:
             message = (
-                f"{details['unexpected_count']} beklenmeyen değer "
-                f"(%{details.get('unexpected_percent', 0):.2f}); "
-                f"örnek: {details.get('partial_unexpected_list', [])[:5]}"
+                f"{details['unexpected_count']} unexpected values "
+                f"({details.get('unexpected_percent', 0):.2f}%); "
+                f"sample: {details.get('partial_unexpected_list', [])[:5]}"
             )
         else:
-            message = f"Gözlenen değer: {details.get('observed_value')}"
+            message = f"Observed value: {details.get('observed_value')}"
 
         return ValidationResult(
             name=rule["name"],
@@ -89,7 +89,7 @@ class GXValidator:
 
 
 def _json_safe(obj: Any) -> Any:
-    """Raporlara yazılabilmesi için numpy/pandas tiplerini sadeleştirir."""
+    """Simplifies numpy/pandas types so they can be written to reports."""
     if isinstance(obj, dict):
         return {str(k): _json_safe(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple, set)):

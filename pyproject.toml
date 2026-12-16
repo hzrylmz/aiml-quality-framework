@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aiml-quality-framework"
 version = "0.1.0"
-description = "AI/ML projeleri için Gatekeeper (canlı öncesi kalite kapısı) ve Watcher (canlı sonrası izleme) test otomasyon şablonu üreten CLI."
+description = "CLI that scaffolds a pytest-based AI/ML quality gate (Gatekeeper) and post-production monitoring (Watcher) template with GO / CONDITIONAL GO / NO-GO decisions."
 readme = "README.md"
 requires-python = ">=3.10,<3.15"
 license = "MIT"
@@ -22,8 +22,8 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-# Paket kurulurken otomatik yüklenir (Gatekeeper için gereken her şey).
-# Şablondaki requirements.txt ile aynı tutulmalı.
+# Installed automatically with the package (everything the Gatekeeper needs).
+# Keep in sync with the template's requirements.txt.
 dependencies = [
     "pytest>=7.4",
     "pandas>=2.0",
@@ -35,7 +35,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Canlı sonrası izleme (Watcher): pip install "aiml-quality-framework[watcher]"
+# Post-production monitoring (Watcher): pip install "aiml-quality-framework[watcher]"
 watcher = ["evidently>=0.7"]
 dev = ["build>=1.0"]
 
@@ -51,12 +51,12 @@ aiml-quality = "aiml_quality.cli:main"
 include-package-data = true
 
 [tool.setuptools.packages.find]
-# template/ altındaki klasörler de (namespace) paket olarak dahil edilir
+# Folders under template/ are included as (namespace) packages too
 include = ["aiml_quality*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-# Şablondaki .py dışı dosyalar (YAML, ini, txt, md, .gitkeep, .gitignore)
+# Non-.py template files (YAML, ini, txt, md, .gitkeep, .gitignore)
 "*" = ["*.yaml", "*.ini", "*.txt", "*.md", ".gitkeep", ".gitignore"]
 
 [tool.setuptools.exclude-package-data]

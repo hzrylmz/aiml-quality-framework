@@ -1,0 +1,201 @@
+# Configuration reference
+
+All Gatekeeper behaviour is driven by `configs/gatekeeper_rules.yaml`. This page explains every section.
+
+← [Back to README](../README.md)
+
+- [Project, dataset and report](#project-dataset-and-report)
+- [Severity](#severity)
+- [Data quality rules (Great Expectations)](#data-quality-rules-great-expectations)
+- [Business rules (pandas)](#business-rules-pandas)
+- [Model gate (scikit-learn)](#model-gate-scikit-learn)
+- [Running in CI](#running-in-ci)
+
+---
+
+## Project, dataset and report
+
+```yaml
+project:
+  name: churn-model                 # shown in reports
+
+dataset:
+  path: data/processed_data.parquet # relative to the project root
+
+report:
+  output_dir: reports/gatekeeper
+  language: en                      # en | tr
+```
+
+Every run writes a timestamped report pair (`gatekeeper_report_<timestamp>.json` / `.md`) and refreshes `latest_report.json` / `latest_report.md`.
+
+`report.language` controls the Markdown report and the terminal summary. The JSON `decision` field is always one of `GO`, `CONDITIONAL GO` or `NO-GO`, regardless of language; `decision_label` contains the translated label.
+
+## Severity
+
+Every rule has a `severity`:
+
+| Value | If the rule fails |
+|---|---|
+| `NO-GO` | Going live is **blocked** |
+| `CONDITIONAL GO` | The violation is reported; can go live with approval |
+
+The Turkish spelling `KOŞULLU GO` is accepted as well. A rule without a severity defaults to `NO-GO`.
+
+## Data quality rules (Great Expectations)
+
+Write the name of any [GX expectation](https://greatexpectations.io/expectations/) in snake_case. `kwargs` is passed to the expectation class unchanged.
+
+```yaml
+data_quality:
+  - name: customer_id_unique
+    expectation: expect_column_values_to_be_unique
+    kwargs: { column: customer_id }
+    severity: NO-GO
+
+  - name: income_mostly_present
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: income, mostly: 0.95 }   # tolerate up to 5% missing
+    severity: CONDITIONAL GO
+
+  - name: email_format
+    expectation: expect_column_values_to_match_regex
+    kwargs: { column: email, regex: "^[^@]+@[^@]+\\.[^@]+$" }
+    severity: CONDITIONAL GO
+```
+
+The rules run in an ephemeral GX context, so no `great_expectations/` folder is needed.
+
+## Business rules (pandas)
+
+### Expression rules (YAML only)
+
+`rule` is a [`DataFrame.eval`](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.eval.html) expression that must be `True` for every row.
+
+```yaml
+business_rules:
+  - name: discount_not_above_price
+    type: expression
+    when: "discount > 0"              # optional: only check these rows
+    rule: "discount <= price"
+    max_violation_ratio: 0.0          # share of violating rows tolerated
+    severity: NO-GO
+```
+
+### Custom Python rules
+
+Register a function in `gatekeeper/validators/business_validator.py`:
+
+```python
+@BusinessValidator.register("monotonic_dates")
+def monotonic_dates(df, column):
+    return df[column].diff().dt.days.fillna(0) >= 0   # row-wise True/False
+```
+
+Then reference it from YAML:
+
+```yaml
+  - name: order_dates_monotonic
+    type: custom
+    function: monotonic_dates
+    params: { column: order_date }
+    severity: CONDITIONAL GO
+```
+
+A custom rule can return either:
+
+- a boolean `pd.Series`, where rows that are `False` count as violations (and `max_violation_ratio` applies), or
+- a `(bool, message)` tuple for a table-level pass/fail decision.
+
+Built-in custom rules: `no_future_dates` and `min_class_ratio`.
+
+For a one-off rule, you can also write a plain pytest test with `@pytest.mark.severity("CONDITIONAL GO")`; see `test_02_business_rules.py`.
+
+## Model gate (scikit-learn)
+
+Save a trained, scikit-learn compatible model as `models/selected_model.pkl`. It needs `predict`, plus `predict_proba` for probability metrics. A `Pipeline` that includes categorical encoding is recommended; `train_sample_model.py` is an example.
+
+```python
+import pickle
+with open("models/selected_model.pkl", "wb") as f:
+    pickle.dump(model, f)
+```
+
+Until that file exists, every model test is `SKIPPED` and the decision is not affected.
+
+> ⚠️ Loading pickle files can execute code. Only use models from a source you trust.
+
+### Settings
+
+```yaml
+model_gate:
+  model_path: models/selected_model.pkl
+  label: churn
+  task_type: binary                 # binary | multiclass | regression
+  cat_features: [contract_type]
+  drop_columns: [customer_id, signup_date, last_activity_date]
+  train_path: null                  # optional separate files...
+  test_path: null
+  test_size: 0.3                    # ...otherwise the dataset is split
+  random_state: 42
+```
+
+### Check types
+
+| `type` | What it checks | Parameters |
+|---|---|---|
+| `performance` | Metric thresholds on the test set | `min: {metric: value}`, `max: {metric: value}`, `split` |
+| `train_test_gap` | Overfitting: relative degradation from train to test | `metrics: [...]`, `max_relative_degradation` |
+| `feature_drift` | Feature distribution shift between train and test (PSI) | `max_psi`, `columns`, `bins` |
+| `label_drift` | Target distribution shift (PSI) | `max_psi` |
+| `segment_performance` | Minimum performance in every categorical segment | `metric`, `min_value`, `columns`, `min_segment_size` |
+| `leakage` | A single column that predicts the target suspiciously well | `max_single_feature_auc` |
+
+**Metrics:** `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier`, `r2`, `mae`, `rmse`, `mape`.
+
+**PSI guide:** below 0.1 is stable, 0.1–0.2 is a moderate shift, above 0.2 is a significant shift.
+
+```yaml
+  checks:
+    - name: test_performance_threshold
+      type: performance
+      params:
+        min: { accuracy: 0.75, roc_auc: 0.80 }
+      severity: NO-GO
+
+    - name: overfitting_gap
+      type: train_test_gap
+      params: { metrics: [roc_auc], max_relative_degradation: 0.15 }
+      severity: CONDITIONAL GO
+```
+
+### Adding a check type
+
+Write a function in `model_validator.py`, register it, and return `(success, message, details)`:
+
+```python
+@ModelValidator.register("min_positive_rate")
+def _min_positive_rate(v, min_rate: float):
+    rate = float(v.predictions("test")["pred"].mean())
+    return rate >= min_rate, f"positive rate={rate:.3f}", {"rate": rate}
+```
+
+## Running in CI
+
+```yaml
+# GitHub Actions
+- run: pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"
+- run: pytest gatekeeper/tests -v
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: gatekeeper-report
+    path: reports/gatekeeper/
+```
+
+pytest exits with code `1` whenever a test fails, even if the decision is CONDITIONAL GO. If your pipeline should continue on CONDITIONAL GO, read the decision from the report instead:
+
+```bash
+pytest gatekeeper/tests || true
+python -c "import json,sys; d=json.load(open('reports/gatekeeper/latest_report.json'))['decision']; print(d); sys.exit(d == 'NO-GO')"
+```

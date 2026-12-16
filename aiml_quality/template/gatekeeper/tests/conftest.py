@@ -1,8 +1,8 @@
-"""Gatekeeper pytest altyapısı.
+"""Gatekeeper pytest infrastructure.
 
-* Session fixture'ları: kurallar, veri seti ve doğrulayıcılar (tek sefer yüklenir).
-* Her testin sonucu + severity'si DecisionEngine'e kaydedilir.
-* Oturum sonunda reports/gatekeeper/ altına JSON + Markdown karar raporu yazılır.
+* Session fixtures: rules, dataset and validators (loaded once).
+* Every test's outcome + severity is recorded in the DecisionEngine.
+* At the end of the session a JSON + Markdown decision report is written to reports/gatekeeper/.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ ENGINE_KEY = pytest.StashKey[DecisionEngine]()
 REPORT_PATHS_KEY = pytest.StashKey[tuple]()
 
 
-# ============================================================ fixture'lar
+# ============================================================ fixtures
 @pytest.fixture(scope="session")
 def rules() -> dict:
     return load_rules()
@@ -45,12 +45,15 @@ def model_validator(rules, dataset) -> ModelValidator:
     return ModelValidator(rules["model_gate"], df=dataset)
 
 
-# ============================================================ hook'lar
+# ============================================================ hooks
 def pytest_configure(config: pytest.Config) -> None:
     rules = load_rules()
-    output_dir = project_root() / rules.get("report", {}).get("output_dir", "reports/gatekeeper")
-    project_name = rules.get("project", {}).get("name", "aiml-project")
-    config.stash[ENGINE_KEY] = DecisionEngine(project_name=project_name, output_dir=output_dir)
+    report_cfg = rules.get("report", {})
+    config.stash[ENGINE_KEY] = DecisionEngine(
+        project_name=rules.get("project", {}).get("name", "aiml-project"),
+        output_dir=project_root() / report_cfg.get("output_dir", "reports/gatekeeper"),
+        language=report_cfg.get("language", "en"),
+    )
 
 
 def _short(text: str, limit: int = 500) -> str:
@@ -63,7 +66,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     outcome = yield
     report: pytest.TestReport = outcome.get_result()
 
-    # Her test için tek kayıt: 'call' aşaması ya da setup'ta skip/hata
+    # One record per test: the 'call' phase, or a skip/error during setup
     if report.when == "call":
         status = "passed" if report.passed else "skipped" if report.skipped else "failed"
     elif report.when == "setup" and not report.passed:
@@ -75,7 +78,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     if status == "skipped" and isinstance(report.longrepr, tuple):
         message = report.longrepr[2].removeprefix("Skipped: ")
     elif status == "error" and call.excinfo is not None:
-        message = f"Test hazırlığı başarısız: {call.excinfo.typename}: {call.excinfo.value}"
+        message = f"Test setup failed: {call.excinfo.typename}: {call.excinfo.value}"
     else:
         message = props.get("message", "")
 
@@ -108,8 +111,8 @@ def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Co
     if engine is None or paths is None:
         return
     decision = engine.decide().value
-    color = {"GO": {"green": True}, "KOŞULLU GO": {"yellow": True}, "NO-GO": {"red": True}}[decision]
-    terminalreporter.section("GATEKEEPER KARARI", sep="=", bold=True, **color)
-    terminalreporter.write_line(f"Karar : {decision}", bold=True, **color)
+    color = {"GO": {"green": True}, "CONDITIONAL GO": {"yellow": True}, "NO-GO": {"red": True}}[decision]
+    terminalreporter.section(engine.t("terminal_title"), sep="=", bold=True, **color)
+    terminalreporter.write_line(f"{engine.t('decision')} : {engine.decision_label()}", bold=True, **color)
     terminalreporter.write_line(f"JSON  : {paths[0]}")
     terminalreporter.write_line(f"MD    : {paths[1]}")

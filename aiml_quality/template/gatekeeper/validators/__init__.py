@@ -1,7 +1,7 @@
-"""Gatekeeper doğrulayıcıları (Page Object Model'deki 'page' katmanı).
+"""Gatekeeper validators (the 'page' layer of the Page Object Model).
 
-Testler doğrudan kütüphane çağırmaz; tüm GX / Pandas / scikit-learn
-etkileşimi bu sınıfların içinde kapsüllenir.
+Tests never call libraries directly; all GX / pandas / scikit-learn
+interaction is encapsulated in these classes.
 """
 
 from gatekeeper.validators.business_validator import BusinessValidator

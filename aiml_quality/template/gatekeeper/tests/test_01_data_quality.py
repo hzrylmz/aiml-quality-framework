@@ -1,7 +1,7 @@
-"""Yapısal veri kalitesi kontrolleri (Great Expectations).
+"""Structural data quality checks (Great Expectations).
 
-Kurallar: configs/gatekeeper_rules.yaml -> data_quality
-Yeni kural eklemek için sadece YAML'ı düzenleyin; bu dosyaya dokunmanız gerekmez.
+Rules: configs/gatekeeper_rules.yaml -> data_quality
+To add a rule just edit the YAML; this file does not need to change.
 """
 
 import pytest

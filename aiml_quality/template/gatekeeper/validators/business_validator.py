@@ -1,18 +1,18 @@
-"""Pandas ile özel / çapraz kolon iş kuralları.
+"""Custom / cross-column business rules with pandas.
 
-İki kural tipi desteklenir:
-    expression : DataFrame.eval ifadesi; her satır için True olmalı.
-                 'when' verilirse kural sadece o koşulu sağlayan satırlara uygulanır.
-    custom     : @BusinessValidator.register ile kayıtlı Python fonksiyonu.
+Two rule types are supported:
+    expression : a DataFrame.eval expression that must be True for every row.
+                 If 'when' is given, the rule only applies to rows matching it.
+    custom     : a Python function registered with @BusinessValidator.register.
 
-Yeni özel kural eklemek için:
+To add a custom rule:
 
     @BusinessValidator.register("my_rule")
     def my_rule(df, **params) -> pd.Series | tuple[bool, str]:
         ...
 
-    - pd.Series (bool) döndürürse: False olan satırlar ihlal sayılır.
-    - (bool, mesaj) döndürürse: tablo seviyesinde geçti/kaldı kararıdır.
+    - Returning a boolean pd.Series: rows that are False count as violations.
+    - Returning (bool, message): a table-level pass/fail decision.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ class BusinessValidator:
     def __init__(self, df: pd.DataFrame):
         self.df = df
 
-    # ------------------------------------------------------------- kayıt
+    # ------------------------------------------------------------- registry
     @classmethod
     def register(cls, name: str) -> Callable[[RuleFn], RuleFn]:
         def decorator(fn: RuleFn) -> RuleFn:
@@ -45,7 +45,7 @@ class BusinessValidator:
     def available_rules(cls) -> list[str]:
         return sorted(cls._registry)
 
-    # ------------------------------------------------------------- çalıştırma
+    # ------------------------------------------------------------- execution
     def validate_rule(self, rule: dict[str, Any]) -> ValidationResult:
         rule_type = rule.get("type", "expression")
         if rule_type == "expression":
@@ -54,12 +54,12 @@ class BusinessValidator:
             fn = self._registry.get(rule["function"])
             if fn is None:
                 raise ValueError(
-                    f"Kayıtlı olmayan custom kural: {rule['function']!r}. "
-                    f"Mevcut: {self.available_rules()}"
+                    f"Unregistered custom rule: {rule['function']!r}. "
+                    f"Available: {self.available_rules()}"
                 )
             outcome = fn(self.df, **(rule.get("params") or {}))
         else:
-            raise ValueError(f"Bilinmeyen kural tipi: {rule_type!r}")
+            raise ValueError(f"Unknown rule type: {rule_type!r}")
 
         if isinstance(outcome, tuple):
             success, message = outcome
@@ -73,7 +73,7 @@ class BusinessValidator:
             df = df[df.eval(rule["when"])]
         mask = df.eval(rule["rule"])
         if not isinstance(mask, pd.Series) or mask.dtype != bool:
-            raise ValueError(f"'{rule['rule']}' ifadesi satır bazlı True/False üretmeli.")
+            raise ValueError(f"Expression '{rule['rule']}' must produce a row-wise True/False result.")
         return mask
 
     def _from_mask(self, rule: dict[str, Any], mask: pd.Series) -> ValidationResult:
@@ -85,8 +85,8 @@ class BusinessValidator:
         success = ratio <= allowed
         sample_idx = mask[~mask].index[:5].tolist()
         message = (
-            f"{violations}/{checked} satır ihlal (%{ratio * 100:.2f}, izin verilen %{allowed * 100:.2f})"
-            + ("" if success else f"; örnek index: {sample_idx}")
+            f"{violations}/{checked} rows violate ({ratio * 100:.2f}%, allowed {allowed * 100:.2f}%)"
+            + ("" if success else f"; sample index: {sample_idx}")
         )
         return ValidationResult(
             name=rule["name"],
@@ -104,13 +104,13 @@ class BusinessValidator:
 
 
 # ====================================================================
-# Hazır custom kurallar — kendi kurallarınızı buraya ekleyin
+# Built-in custom rules — add your own below
 # ====================================================================
 
 
 @BusinessValidator.register("no_future_dates")
 def no_future_dates(df: pd.DataFrame, columns: list[str]) -> pd.Series:
-    """Belirtilen tarih kolonlarında bugünden ileri tarih olmamalı."""
+    """The given date columns must not contain dates after today."""
     now = pd.Timestamp.now(tz=None)
     mask = pd.Series(True, index=df.index)
     for col in columns:
@@ -123,11 +123,11 @@ def no_future_dates(df: pd.DataFrame, columns: list[str]) -> pd.Series:
 
 @BusinessValidator.register("min_class_ratio")
 def min_class_ratio(df: pd.DataFrame, column: str, min_ratio: float) -> tuple[bool, str]:
-    """Hedef değişkende her sınıf en az min_ratio oranında olmalı (dengesizlik kontrolü)."""
+    """Every class of the target must make up at least min_ratio of the rows (imbalance check)."""
     dist = df[column].value_counts(normalize=True)
     worst_class, worst_ratio = dist.idxmin(), float(dist.min())
     success = worst_ratio >= min_ratio
     return success, (
-        f"En az temsil edilen sınıf '{worst_class}': %{worst_ratio * 100:.2f} "
-        f"(minimum %{min_ratio * 100:.2f})"
+        f"Least represented class '{worst_class}': {worst_ratio * 100:.2f}% "
+        f"(minimum {min_ratio * 100:.2f}%)"
     )

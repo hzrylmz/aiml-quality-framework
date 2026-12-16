@@ -26,15 +26,15 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Paketi kur
+      - name: Install package
         run: pip install .
 
-      - name: CLI testleri
+      - name: CLI tests
         run: |
           pip install pytest
           pytest tests -v
 
-      - name: Uçtan uca akış (init -> veri -> gatekeeper -> model -> gatekeeper -> NO-GO senaryosu)
+      - name: End-to-end flow (init -> data -> gatekeeper -> model -> gatekeeper -> NO-GO scenario)
         working-directory: ${{ runner.temp }}
         run: |
           mkdir demo && cd demo
@@ -49,12 +49,12 @@ jobs:
           grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
 
           python create_sample_data.py --inject-errors
-          if pytest gatekeeper/tests -q; then echo "Hatalı veri NO-GO vermeliydi"; exit 1; fi
+          if pytest gatekeeper/tests -q; then echo "Faulty data should have produced NO-GO"; exit 1; fi
           grep -q '"decision": "NO-GO"' reports/gatekeeper/latest_report.json
 
           python -m watcher.run_monitoring
 
-      - name: Örnek raporu yükle
+      - name: Upload sample report
         if: always() && matrix.python-version == '3.12'
         uses: actions/upload-artifact@v4
         with:

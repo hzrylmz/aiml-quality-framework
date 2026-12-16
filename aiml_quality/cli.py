@@ -1,7 +1,7 @@
-"""`aiml-quality` komut satırı arayüzü.
+"""`aiml-quality` command line interface.
 
-Kullanım:
-    aiml-quality init [HEDEF_KLASÖR] [--force]
+Usage:
+    aiml-quality init [TARGET_DIR] [--force]
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from aiml_quality import __version__
 
-# Şablondan kopyalanmayacak geçici / derleme artıkları
+# Temporary / build artifacts that are never copied from the template
 IGNORED_NAMES = {"__pycache__", ".pytest_cache", ".DS_Store"}
 IGNORED_SUFFIXES = {".pyc", ".pyo"}
 
@@ -23,7 +23,7 @@ def _template_root():
 
 
 def _iter_template(node, rel: Path = Path()):
-    """Şablon ağacını (dosya, göreli_yol) ve (klasör, göreli_yol) olarak gezer."""
+    """Walks the template tree, yielding (node, relative_path, is_dir)."""
     for child in sorted(node.iterdir(), key=lambda c: c.name):
         if child.name in IGNORED_NAMES or Path(child.name).suffix in IGNORED_SUFFIXES:
             continue
@@ -38,7 +38,7 @@ def _iter_template(node, rel: Path = Path()):
 def init_project(target: Path, force: bool = False) -> int:
     template = _template_root()
     if not template.is_dir():
-        print("HATA: Paket içinde şablon dizini bulunamadı. Paketi yeniden kurun.", file=sys.stderr)
+        print("ERROR: template directory not found inside the package. Please reinstall it.", file=sys.stderr)
         return 1
 
     target = target.resolve()
@@ -52,7 +52,7 @@ def init_project(target: Path, force: bool = False) -> int:
             continue
         if dest.exists() and not force:
             skipped.append(rel)
-            print(f"  UYARI: '{rel}' zaten var, üzerine yazılmadı.")
+            print(f"  WARNING: '{rel}' already exists, not overwritten.")
             continue
         existed = dest.exists()
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -60,36 +60,36 @@ def init_project(target: Path, force: bool = False) -> int:
         (overwritten if existed else created).append(rel)
 
     print()
-    print(f"aiml-quality şablonu oluşturuldu: {target}")
-    print(f"  Oluşturulan dosya : {len(created)}")
+    print(f"aiml-quality template created in: {target}")
+    print(f"  Created files      : {len(created)}")
     if overwritten:
-        print(f"  Üzerine yazılan   : {len(overwritten)} (--force)")
+        print(f"  Overwritten        : {len(overwritten)} (--force)")
     if skipped:
-        print(f"  Atlanan (mevcut)  : {len(skipped)}  -> üzerine yazmak için --force kullanın")
+        print(f"  Skipped (existing) : {len(skipped)}  -> use --force to overwrite")
     print()
-    print("Sonraki adımlar:")
+    print("Next steps:")
     if target != Path.cwd().resolve():
         print(f"  cd {target}")
-    print("  python create_sample_data.py        # örnek data/processed_data.parquet üretir")
-    print("  pytest gatekeeper/tests -v          # kalite kapısını çalıştırır")
-    print("  # Karar raporu: reports/gatekeeper/latest_report.md")
+    print("  python create_sample_data.py        # generates sample data/processed_data.parquet")
+    print("  pytest gatekeeper/tests -v          # runs the quality gate")
+    print("  # Decision report: reports/gatekeeper/latest_report.md")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aiml-quality",
-        description="AI/ML Gatekeeper & Watcher test otomasyon şablonu üretici.",
+        description="Scaffolds an AI/ML Gatekeeper & Watcher test automation template.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    init = sub.add_parser("init", help="Şablonu hedef klasöre kopyalar (varsayılan: bulunulan dizin).")
-    init.add_argument("target", nargs="?", default=".", help="Hedef klasör (varsayılan: .)")
+    init = sub.add_parser("init", help="Copy the template into the target directory (default: current directory).")
+    init.add_argument("target", nargs="?", default=".", help="Target directory (default: .)")
     init.add_argument(
         "--force",
         action="store_true",
-        help="Var olan dosyaların üzerine yaz (varsayılan: uyar ve atla).",
+        help="Overwrite existing files (default: warn and skip).",
     )
     return parser
 

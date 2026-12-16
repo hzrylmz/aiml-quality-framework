@@ -1,6 +1,6 @@
-"""Zamanlanmış izleme görevi (placeholder).
+"""Scheduled monitoring job (placeholder).
 
-İleride cron / Airflow / GitHub Actions schedule ile çalıştırılacak:
+To be run later via cron / Airflow / a GitHub Actions schedule:
     python -m watcher.run_monitoring
 """
 
@@ -14,15 +14,15 @@ from watcher.monitors.drift_monitor import ALERTS_FILE, DriftMonitor
 
 def main() -> int:
     config = load_yaml(ALERTS_FILE)
-    print(f"[watcher] Zamanlama: {config.get('schedule', {}).get('cron')}")
-    print(f"[watcher] Tanımlı alarm sayısı: {len(config.get('alerts') or [])}")
+    print(f"[watcher] Schedule: {config.get('schedule', {}).get('cron')}")
+    print(f"[watcher] Configured alerts: {len(config.get('alerts') or [])}")
     try:
         alerts = DriftMonitor().run()
     except NotImplementedError as exc:
         print(f"[watcher] Placeholder: {exc}")
         return 0
     for alert in alerts:
-        print(f"[watcher] ALARM [{alert.severity}] {alert.name}: {alert.message}")
+        print(f"[watcher] ALERT [{alert.severity}] {alert.name}: {alert.message}")
     return 1 if alerts else 0
 
 

@@ -1,4 +1,4 @@
-"""Parquet veri okuma yardımcı sınıfı."""
+"""Parquet data loading helper."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from shared.config_loader import project_root
 
 
 class DataLoader:
-    """Parquet dosyasını okuyup pandas DataFrame döndürür.
+    """Reads a Parquet file into a pandas DataFrame.
 
-    Örnek:
+    Example:
         df = DataLoader("data/processed_data.parquet").load()
     """
 
@@ -30,12 +30,12 @@ class DataLoader:
             return self._cache
         if not self.exists():
             raise FileNotFoundError(
-                f"Veri dosyası bulunamadı: {self.path}\n"
-                "Örnek veri için: python create_sample_data.py"
+                f"Data file not found: {self.path}\n"
+                "To generate sample data: python create_sample_data.py"
             )
         df = pd.read_parquet(self.path, columns=self.columns)
         if df.empty:
-            raise ValueError(f"Veri dosyası boş: {self.path}")
+            raise ValueError(f"Data file is empty: {self.path}")
         self._cache = df
         return df
 

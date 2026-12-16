@@ -1,11 +1,11 @@
-"""Model kalite kapısı (scikit-learn).
+"""Model quality gate (scikit-learn).
 
-models/selected_model.pkl yoksa bu dosyadaki tüm testler otomatik SKIPPED olur
-ve karar motoru bunları sadece not olarak raporlar. Model eklendiğinde
-configs/gatekeeper_rules.yaml -> model_gate.checks altındaki kontroller
-(performans, overfitting, drift, segment, sızıntı) aktifleşir.
+If models/selected_model.pkl is missing, every test in this file is SKIPPED
+automatically and the decision engine only lists them as notes. Once a model
+is added, the checks under configs/gatekeeper_rules.yaml -> model_gate.checks
+(performance, overfitting, drift, segments, leakage) become active.
 
-Örnek model üretmek için: python train_sample_model.py
+To create a sample model: python train_sample_model.py
 """
 
 import pytest
@@ -18,7 +18,7 @@ MODEL_CFG = load_rules()["model_gate"]
 
 pytestmark = pytest.mark.skipif(
     not ModelValidator.model_exists(MODEL_CFG),
-    reason=f"{MODEL_CFG['model_path']} bulunamadı - model eklendiğinde model testleri aktifleşir",
+    reason=f"{MODEL_CFG['model_path']} not found - model tests activate once a model is added",
 )
 
 
@@ -31,12 +31,12 @@ def _check_params():
 
 @pytest.mark.severity("NO-GO")
 def test_model_loads_and_predicts(model_validator, dataset, record_property):
-    """Model yüklenebilmeli ve veri şemasıyla tahmin üretebilmeli (smoke test)."""
+    """The model must load and produce predictions for the data schema (smoke test)."""
     model = model_validator.model
-    assert hasattr(model, "predict"), "Model nesnesinde predict() yok"
+    assert hasattr(model, "predict"), "The model object has no predict() method"
     features = model_validator.prepare(dataset).drop(columns=[model_validator.label]).head(20)
     preds = model.predict(features)
-    record_property("message", f"{len(preds)} örnek için tahmin üretildi")
+    record_property("message", f"Predictions produced for {len(preds)} samples")
     assert len(preds) == len(features)
 
 
@@ -46,4 +46,3 @@ def test_model_check(check_cfg, model_validator, record_property):
     record_property("message", result.message)
     record_property("details", result.details)
     assert result.success, result.failure_message()
-

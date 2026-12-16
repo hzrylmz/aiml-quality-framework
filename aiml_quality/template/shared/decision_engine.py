@@ -1,14 +1,16 @@
-"""GO / KOŞULLU GO / NO-GO karar motoru.
+"""GO / CONDITIONAL GO / NO-GO decision engine.
 
-Test sonuçlarını toplar, severity'ye göre nihai kararı verir ve
-JSON + Markdown rapor üretir.
+Collects test results, makes the final decision based on severity and
+writes JSON + Markdown reports.
 
-Karar mantığı:
-    * Başarısız (failed / error) ve severity=NO-GO olan en az bir test -> NO-GO
-    * Sadece KOŞULLU GO severity'li başarısız testler                    -> KOŞULLU GO
-    * Hiç başarısız test yok                                              -> GO
-    * SKIPPED testler kararı etkilemez, raporda not olarak listelenir.
-    * Severity tanımsız başarısız testler güvenli tarafta NO-GO sayılır.
+Decision logic:
+    * At least one failed (failed / error) test with severity NO-GO -> NO-GO
+    * Only CONDITIONAL GO failures                                  -> CONDITIONAL GO
+    * No failures                                                   -> GO
+    * SKIPPED tests do not affect the decision; they are listed as notes.
+    * Failed tests without a severity are treated as NO-GO (fail safe).
+
+Report language: "en" (default) or "tr" (configs/gatekeeper_rules.yaml -> report.language).
 """
 
 from __future__ import annotations
@@ -23,29 +25,81 @@ from typing import Any
 
 class Severity(str, Enum):
     NO_GO = "NO-GO"
-    CONDITIONAL_GO = "KOŞULLU GO"
+    CONDITIONAL_GO = "CONDITIONAL GO"
 
     @classmethod
     def parse(cls, value: str | None) -> "Severity":
+        """Accepts English and Turkish spellings: 'CONDITIONAL GO', 'KOŞULLU GO', 'NO-GO', ..."""
         if value is None:
             return cls.NO_GO
         normalized = str(value).strip().upper().replace("_", " ").replace("-", " ")
-        if normalized in {"KOŞULLU GO", "KOSULLU GO", "CONDITIONAL GO", "CONDITIONAL"}:
+        if normalized in {"CONDITIONAL GO", "CONDITIONAL", "KOŞULLU GO", "KOSULLU GO"}:
             return cls.CONDITIONAL_GO
         if normalized in {"NO GO", "NOGO"}:
             return cls.NO_GO
-        raise ValueError(f"Geçersiz severity: {value!r} (NO-GO veya KOŞULLU GO olmalı)")
+        raise ValueError(f"Invalid severity: {value!r} (expected NO-GO or CONDITIONAL GO)")
 
 
 class Decision(str, Enum):
     GO = "GO"
-    CONDITIONAL_GO = "KOŞULLU GO"
+    CONDITIONAL_GO = "CONDITIONAL GO"
     NO_GO = "NO-GO"
+
+
+# ---------------------------------------------------------------- i18n
+TEXT: dict[str, dict[str, str]] = {
+    "en": {
+        "GO": "GO",
+        "CONDITIONAL GO": "CONDITIONAL GO",
+        "NO-GO": "NO-GO",
+        "title": "Gatekeeper Decision Report",
+        "decision": "Decision",
+        "generated": "Generated",
+        "total": "Total",
+        "passed": "Passed",
+        "failed": "Failed",
+        "error": "Error",
+        "skipped": "Skipped",
+        "blocking": "🔴 Blocking violations (NO-GO)",
+        "conditional": "🟡 Conditional violations (CONDITIONAL GO)",
+        "skipped_section": "⏭️ Skipped tests (do not affect the decision)",
+        "all_results": "All results",
+        "stage": "Stage",
+        "test": "Test",
+        "severity": "Severity",
+        "result": "Result",
+        "duration": "Duration (s)",
+        "terminal_title": "GATEKEEPER DECISION",
+    },
+    "tr": {
+        "GO": "GO",
+        "CONDITIONAL GO": "KOŞULLU GO",
+        "NO-GO": "NO-GO",
+        "title": "Gatekeeper Karar Raporu",
+        "decision": "Karar",
+        "generated": "Oluşturulma",
+        "total": "Toplam",
+        "passed": "Başarılı",
+        "failed": "Başarısız",
+        "error": "Hata",
+        "skipped": "Atlanan",
+        "blocking": "🔴 Engelleyici ihlaller (NO-GO)",
+        "conditional": "🟡 Koşullu ihlaller (KOŞULLU GO)",
+        "skipped_section": "⏭️ Atlanan testler (karara etki etmez)",
+        "all_results": "Tüm sonuçlar",
+        "stage": "Aşama",
+        "test": "Test",
+        "severity": "Severity",
+        "result": "Sonuç",
+        "duration": "Süre (s)",
+        "terminal_title": "GATEKEEPER KARARI",
+    },
+}
 
 
 @dataclass
 class TestResult:
-    __test__ = False                 # pytest bu sınıfı test olarak toplamasın
+    __test__ = False                 # keep pytest from collecting this class
 
     name: str
     nodeid: str
@@ -56,29 +110,44 @@ class TestResult:
     duration_s: float = 0.0
     details: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.severity = Severity.parse(self.severity).value
+
     @property
     def is_failure(self) -> bool:
         return self.outcome in {"failed", "error"}
 
 
 class DecisionEngine:
-    def __init__(self, project_name: str = "aiml-project", output_dir: str | Path = "reports/gatekeeper"):
+    def __init__(
+        self,
+        project_name: str = "aiml-project",
+        output_dir: str | Path = "reports/gatekeeper",
+        language: str = "en",
+    ):
         self.project_name = project_name
         self.output_dir = Path(output_dir)
+        self.language = language if language in TEXT else "en"
         self.results: list[TestResult] = []
 
-    # ------------------------------------------------------------------ toplama
+    def t(self, key: str) -> str:
+        return TEXT[self.language].get(key, key)
+
+    # ------------------------------------------------------------------ collect
     def add(self, result: TestResult) -> None:
         self.results.append(result)
 
-    # ------------------------------------------------------------------ karar
+    # ------------------------------------------------------------------ decide
     def decide(self) -> Decision:
         failures = [r for r in self.results if r.is_failure]
-        if any(Severity.parse(r.severity) is Severity.NO_GO for r in failures):
+        if any(r.severity == Severity.NO_GO.value for r in failures):
             return Decision.NO_GO
         if failures:
             return Decision.CONDITIONAL_GO
         return Decision.GO
+
+    def decision_label(self) -> str:
+        return self.t(self.decide().value)
 
     def summary(self) -> dict[str, int]:
         counts = {"total": len(self.results), "passed": 0, "failed": 0, "error": 0, "skipped": 0}
@@ -87,22 +156,21 @@ class DecisionEngine:
         return counts
 
     def to_dict(self) -> dict[str, Any]:
-        decision = self.decide()
         failures = [r for r in self.results if r.is_failure]
         return {
             "project": self.project_name,
             "generated_at": datetime.now().isoformat(timespec="seconds"),
-            "decision": decision.value,
+            "decision": self.decide().value,          # always English: GO | CONDITIONAL GO | NO-GO
+            "decision_label": self.decision_label(),  # in the report language
+            "language": self.language,
             "summary": self.summary(),
-            "blocking_failures": [asdict(r) for r in failures if Severity.parse(r.severity) is Severity.NO_GO],
-            "conditional_failures": [
-                asdict(r) for r in failures if Severity.parse(r.severity) is Severity.CONDITIONAL_GO
-            ],
+            "blocking_failures": [asdict(r) for r in failures if r.severity == Severity.NO_GO.value],
+            "conditional_failures": [asdict(r) for r in failures if r.severity == Severity.CONDITIONAL_GO.value],
             "skipped": [asdict(r) for r in self.results if r.outcome == "skipped"],
             "results": [asdict(r) for r in self.results],
         }
 
-    # ------------------------------------------------------------------ rapor
+    # ------------------------------------------------------------------ report
     def write_reports(self) -> tuple[Path, Path]:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         data = self.to_dict()
@@ -122,19 +190,19 @@ class DecisionEngine:
             path.write_text(text, encoding="utf-8")
         return json_path, md_path
 
-    @staticmethod
-    def _to_markdown(data: dict[str, Any]) -> str:
-        icon = {"GO": "🟢", "KOŞULLU GO": "🟡", "NO-GO": "🔴"}[data["decision"]]
+    def _to_markdown(self, data: dict[str, Any]) -> str:
+        t = self.t
+        icon = {"GO": "🟢", "CONDITIONAL GO": "🟡", "NO-GO": "🔴"}[data["decision"]]
         outcome_icon = {"passed": "✅", "failed": "❌", "error": "💥", "skipped": "⏭️"}
         s = data["summary"]
         lines = [
-            f"# Gatekeeper Karar Raporu — {data['project']}",
+            f"# {t('title')} — {data['project']}",
             "",
-            f"**Karar: {icon} {data['decision']}**",
+            f"**{t('decision')}: {icon} {data['decision_label']}**",
             "",
-            f"Oluşturulma: {data['generated_at']}",
+            f"{t('generated')}: {data['generated_at']}",
             "",
-            "| Toplam | Başarılı | Başarısız | Hata | Atlanan |",
+            f"| {t('total')} | {t('passed')} | {t('failed')} | {t('error')} | {t('skipped')} |",
             "|---:|---:|---:|---:|---:|",
             f"| {s['total']} | {s['passed']} | {s['failed']} | {s['error']} | {s['skipped']} |",
             "",
@@ -148,15 +216,22 @@ class DecisionEngine:
                 lines.append(f"- **{r['name']}** (`{r['stage']}`) — {r['message'] or r['outcome']}")
             lines.append("")
 
-        section("🔴 Engelleyici ihlaller (NO-GO)", data["blocking_failures"])
-        section("🟡 Koşullu ihlaller (KOŞULLU GO)", data["conditional_failures"])
-        section("⏭️ Atlanan testler (karara etki etmez)", data["skipped"])
+        section(t("blocking"), data["blocking_failures"])
+        section(t("conditional"), data["conditional_failures"])
+        section(t("skipped_section"), data["skipped"])
 
-        lines.extend(["## Tüm sonuçlar", "", "| Aşama | Test | Severity | Sonuç | Süre (s) |", "|---|---|---|---|---:|"])
+        lines.extend(
+            [
+                f"## {t('all_results')}",
+                "",
+                f"| {t('stage')} | {t('test')} | {t('severity')} | {t('result')} | {t('duration')} |",
+                "|---|---|---|---|---:|",
+            ]
+        )
         for r in data["results"]:
             lines.append(
-                f"| {r['stage']} | {r['name']} | {r['severity']} | "
-                f"{outcome_icon.get(r['outcome'], '')} {r['outcome']} | {r['duration_s']:.2f} |"
+                f"| {r['stage']} | {r['name']} | {t(r['severity'])} | "
+                f"{outcome_icon.get(r['outcome'], '')} {t(r['outcome'])} | {r['duration_s']:.2f} |"
             )
         lines.append("")
         return "\n".join(lines)

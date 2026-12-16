@@ -1,9 +1,9 @@
-"""Drift izleme placeholder'ı (Evidently AI entegrasyonu için hazır iskelet).
+"""Drift monitoring placeholder (a ready skeleton for the Evidently AI integration).
 
-Entegrasyon adımları:
-    1. pip install evidently
-    2. run() içinde Evidently Report / DataDriftPreset ile reference vs current karşılaştırın
-    3. configs/watcher_alerts.yaml -> alerts eşiklerini kontrol edip alarm listesini döndürün
+Integration steps:
+    1. pip install "aiml-quality-framework[watcher]"   (or: pip install evidently)
+    2. In run(), compare reference vs current with an Evidently Report / DataDriftPreset
+    3. Check the thresholds in configs/watcher_alerts.yaml -> alerts and return the triggered alerts
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ class DriftMonitor:
         self.current = DataLoader(self.config["current_data"]["path"])
 
     def run(self) -> list[DriftAlert]:
-        """reference ve current veriyi karşılaştırıp tetiklenen alarmları döndürür."""
+        """Compares reference and current data and returns the triggered alerts."""
         raise NotImplementedError(
-            "DriftMonitor henüz uygulanmadı. Evidently AI entegrasyonu için "
-            "watcher/monitors/drift_monitor.py dosyasındaki adımları izleyin."
+            "DriftMonitor is not implemented yet. For the Evidently AI integration, "
+            "follow the steps in watcher/monitors/drift_monitor.py."
         )

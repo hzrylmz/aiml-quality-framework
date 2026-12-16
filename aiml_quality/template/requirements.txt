@@ -1,5 +1,5 @@
-# aiml-quality-framework paketi bunları otomatik kurar.
-# Paketi kurmadan çalışmak için: pip install -r requirements.txt
+# The aiml-quality-framework package installs these automatically.
+# To run without the package: pip install -r requirements.txt
 pytest>=7.4
 pandas>=2.0
 pyarrow>=14.0
@@ -8,5 +8,5 @@ great_expectations>=1.0.0
 numpy>=1.24
 scikit-learn>=1.3
 
-# Watcher (canlı sonrası izleme) için:
+# For the Watcher (post-production monitoring):
 # evidently>=0.7

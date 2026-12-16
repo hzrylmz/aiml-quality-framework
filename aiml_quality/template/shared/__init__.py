@@ -1,4 +1,4 @@
-"""Gatekeeper ve Watcher hatlarının ortak kullandığı yapı taşları."""
+"""Building blocks shared by the Gatekeeper and Watcher pipelines."""
 
 from shared.config_loader import load_yaml, project_root
 from shared.data_loader import DataLoader

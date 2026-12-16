@@ -1,33 +1,35 @@
 # =====================================================================
-# GATEKEEPER KURALLARI  (canlı öncesi kalite kapısı)
+# GATEKEEPER RULES  (pre-production quality gate)
 # ---------------------------------------------------------------------
-# Tüm kurallar burada yönetilir; test kodu değişmeden kural eklenebilir.
+# All rules live here; add or change rules without touching test code.
 #
-# severity değerleri:
-#   NO-GO       -> kural ihlal edilirse model/veri canlıya ÇIKAMAZ
-#   KOŞULLU GO  -> ihlal raporlanır, onayla canlıya çıkılabilir
+# severity values:
+#   NO-GO           -> if the rule fails, the model/data must NOT go live
+#   CONDITIONAL GO  -> the violation is reported; can go live with approval
+#                      (Turkish spelling "KOŞULLU GO" is also accepted)
 #
-# Karar mantığı (shared/decision_engine.py):
-#   * En az bir NO-GO ihlali            -> NO-GO
-#   * Sadece KOŞULLU GO ihlalleri        -> KOŞULLU GO
-#   * İhlal yok                          -> GO
-#   * SKIPPED testler kararı etkilemez, raporda not olarak listelenir.
-#   * severity tanımsız başarısız test   -> güvenli tarafta kalınır: NO-GO
+# Decision logic (shared/decision_engine.py):
+#   * At least one NO-GO violation          -> NO-GO
+#   * Only CONDITIONAL GO violations        -> CONDITIONAL GO
+#   * No violations                         -> GO
+#   * SKIPPED tests do not affect the decision; they are listed as notes.
+#   * A failed test without severity        -> treated as NO-GO (fail safe)
 # =====================================================================
 
 project:
-  name: churn-model            # Raporlarda görünen proje adı
+  name: churn-model            # Project name shown in reports
 
 dataset:
   path: data/processed_data.parquet
 
 report:
   output_dir: reports/gatekeeper
+  language: en                 # en | tr  (report and terminal summary language)
 
 # ---------------------------------------------------------------------
-# 1) YAPISAL VERİ KALİTESİ  (Great Expectations v1.x)
-#    expectation: gx.expectations altındaki sınıfın snake_case adı
-#    kwargs     : expectation sınıfına aynen geçilen parametreler
+# 1) STRUCTURAL DATA QUALITY  (Great Expectations v1.x)
+#    expectation: snake_case name of a class under gx.expectations
+#    kwargs     : passed as-is to the expectation class
 # ---------------------------------------------------------------------
 data_quality:
   - name: row_count_min
@@ -69,27 +71,27 @@ data_quality:
     severity: NO-GO
 
   - name: income_mostly_present
-    # %95'i dolu olmalı (mostly) -> az sayıda eksik tolere edilir
+    # 95% must be present (mostly) -> a few missing values are tolerated
     expectation: expect_column_values_to_not_be_null
     kwargs: { column: income, mostly: 0.95 }
-    severity: KOŞULLU GO
+    severity: CONDITIONAL GO
 
   - name: monthly_charges_range
     expectation: expect_column_values_to_be_between
     kwargs: { column: monthly_charges, min_value: 0, max_value: 1000 }
-    severity: KOŞULLU GO
+    severity: CONDITIONAL GO
 
   - name: contract_type_allowed
     expectation: expect_column_values_to_be_in_set
     kwargs: { column: contract_type, value_set: [monthly, yearly, two_year] }
-    severity: KOŞULLU GO
+    severity: CONDITIONAL GO
 
 # ---------------------------------------------------------------------
-# 2) İŞ KURALLARI  (Pandas - çapraz kolon / özel kurallar)
-#    type: expression -> pandas DataFrame.eval ifadesi; her satır için True olmalı
-#          when (opsiyonel) -> kural sadece bu koşulu sağlayan satırlara uygulanır
-#    type: custom     -> business_validator.py içinde @register ile tanımlı fonksiyon
-#    max_violation_ratio -> tolere edilen ihlal oranı (0.0 = hiç ihlal yok)
+# 2) BUSINESS RULES  (pandas - cross-column / custom rules)
+#    type: expression -> pandas DataFrame.eval expression; must be True for every row
+#          when (optional) -> the rule only applies to rows matching this condition
+#    type: custom     -> function registered with @register in business_validator.py
+#    max_violation_ratio -> tolerated share of violating rows (0.0 = none)
 # ---------------------------------------------------------------------
 business_rules:
   - name: activity_after_signup
@@ -103,7 +105,7 @@ business_rules:
     when: "tenure_months >= 1"
     rule: "total_charges >= monthly_charges"
     max_violation_ratio: 0.01
-    severity: KOŞULLU GO
+    severity: CONDITIONAL GO
 
   - name: no_future_dates
     type: custom
@@ -116,18 +118,18 @@ business_rules:
     type: custom
     function: min_class_ratio
     params: { column: churn, min_ratio: 0.05 }
-    severity: KOŞULLU GO
+    severity: CONDITIONAL GO
 
 # ---------------------------------------------------------------------
-# 3) MODEL KAPISI  (scikit-learn + numpy)
-#    models/selected_model.pkl yoksa bu testler otomatik SKIPPED olur.
-#    Model: scikit-learn uyumlu (predict / predict_proba) pickle nesnesi;
-#    kategorik dönüşümleri içeren bir sklearn Pipeline önerilir.
+# 3) MODEL GATE  (scikit-learn + numpy)
+#    If models/selected_model.pkl is missing these tests are SKIPPED automatically.
+#    Model: a scikit-learn compatible pickled object (predict / predict_proba);
+#    a sklearn Pipeline that includes categorical encoding is recommended.
 #
-#    Kontrol tipleri: performance | train_test_gap | feature_drift |
-#                     label_drift | segment_performance | leakage
-#    Metrikler: accuracy, balanced_accuracy, precision, recall, f1, f1_macro,
-#               roc_auc, log_loss, brier, r2, mae, rmse, mape
+#    Check types: performance | train_test_gap | feature_drift |
+#                 label_drift | segment_performance | leakage
+#    Metrics: accuracy, balanced_accuracy, precision, recall, f1, f1_macro,
+#             roc_auc, log_loss, brier, r2, mae, rmse, mape
 # ---------------------------------------------------------------------
 model_gate:
   model_path: models/selected_model.pkl
@@ -135,8 +137,8 @@ model_gate:
   task_type: binary                # binary | multiclass | regression
   cat_features: [contract_type]
   drop_columns: [customer_id, signup_date, last_activity_date]
-  # Ayrı train/test dosyası yoksa dataset bu oranla bölünür
-  # (train_sample_model.py de aynı bölmeyi kullanır)
+  # Without separate train/test files the dataset is split with this ratio
+  # (train_sample_model.py uses the same split)
   train_path: null
   test_path: null
   test_size: 0.3
@@ -152,28 +154,28 @@ model_gate:
     - name: calibration_brier
       type: performance
       params:
-        max: { brier: 0.25 }        # düşük daha iyi
-      severity: KOŞULLU GO
+        max: { brier: 0.25 }        # lower is better
+      severity: CONDITIONAL GO
 
     - name: overfitting_gap
       type: train_test_gap
       params: { metrics: [roc_auc, accuracy], max_relative_degradation: 0.15 }
-      severity: KOŞULLU GO
+      severity: CONDITIONAL GO
 
     - name: feature_drift_train_test
       type: feature_drift
       params: { max_psi: 0.2 }
-      severity: KOŞULLU GO
+      severity: CONDITIONAL GO
 
     - name: label_drift_train_test
       type: label_drift
       params: { max_psi: 0.1 }
-      severity: KOŞULLU GO
+      severity: CONDITIONAL GO
 
     - name: segment_fairness
       type: segment_performance
       params: { metric: roc_auc, min_value: 0.55, columns: [contract_type], min_segment_size: 30 }
-      severity: KOŞULLU GO
+      severity: CONDITIONAL GO
 
     - name: target_leakage
       type: leakage

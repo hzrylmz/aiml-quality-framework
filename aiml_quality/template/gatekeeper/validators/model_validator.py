@@ -1,20 +1,20 @@
-"""Model kalite kapısı (scikit-learn + numpy, harici ağır bağımlılık yok).
+"""Model quality gate (scikit-learn + numpy, no heavy external dependency).
 
-models/selected_model.pkl bulunduğunda aktif olur. Model scikit-learn
-uyumlu olmalıdır: predict(); sınıflandırmada roc_auc için predict_proba().
+Activates when models/selected_model.pkl exists. The model must be
+scikit-learn compatible: predict(); predict_proba() for roc_auc in classification.
 
-Desteklenen kontrol tipleri (configs/gatekeeper_rules.yaml -> model_gate.checks):
-    performance          Test setinde metrik eşikleri (min / max)
-    train_test_gap       Train -> test metrik düşüşü (overfitting)
-    feature_drift        Train ve test özellik dağılımı farkı (PSI)
-    label_drift          Hedef dağılımı farkı (PSI)
-    segment_performance  Kategorik segment bazında minimum başarı
-    leakage              Tek başına hedefi aşırı iyi tahmin eden kolon (veri sızıntısı)
+Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
+    performance          Metric thresholds on the test set (min / max)
+    train_test_gap       Metric degradation from train to test (overfitting)
+    feature_drift        Feature distribution shift between train and test (PSI)
+    label_drift          Target distribution shift (PSI)
+    segment_performance  Minimum performance per categorical segment
+    leakage              A single column predicting the target suspiciously well (data leakage)
 
-Yeni kontrol eklemek için:  @ModelValidator.register("tip_adi") ile metod yazın.
+To add a check type: write a function and register it with @ModelValidator.register("type_name").
 
-GÜVENLİK: pickle dosyaları yüklenirken kod çalıştırabilir. Sadece kendi
-eğittiğiniz / güvendiğiniz kaynaktan gelen modelleri kullanın.
+SECURITY: loading pickle files can execute code. Only use models that you
+trained yourself or that come from a source you trust.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from gatekeeper.validators.result import ValidationResult
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
 
-# Metrik adı -> (fonksiyon, olasılık mı gerekiyor, yüksek mi iyi)
+# metric name -> (function, needs probabilities, higher is better)
 METRICS: dict[str, tuple[Callable, bool, bool]] = {
     "accuracy": (skm.accuracy_score, False, True),
     "balanced_accuracy": (skm.balanced_accuracy_score, False, True),
@@ -50,7 +50,7 @@ METRICS: dict[str, tuple[Callable, bool, bool]] = {
 
 
 def psi(expected: pd.Series, actual: pd.Series, bins: int = 10) -> float:
-    """Population Stability Index. <0.1 stabil, 0.1-0.2 orta, >0.2 belirgin kayma."""
+    """Population Stability Index. <0.1 stable, 0.1-0.2 moderate, >0.2 significant shift."""
     expected, actual = expected.dropna(), actual.dropna()
     if expected.empty or actual.empty:
         return 0.0
@@ -82,7 +82,7 @@ class ModelValidator:
         self._splits: tuple[pd.DataFrame, pd.DataFrame] | None = None
         self._pred_cache: dict[str, dict[str, np.ndarray]] = {}
 
-    # ------------------------------------------------------------ kayıt
+    # ------------------------------------------------------------ registry
     @classmethod
     def register(cls, check_type: str):
         def decorator(fn):
@@ -91,7 +91,7 @@ class ModelValidator:
 
         return decorator
 
-    # ------------------------------------------------------------ yardımcılar
+    # ------------------------------------------------------------ helpers
     @staticmethod
     def resolve(path: str | Path) -> Path:
         path = Path(path)
@@ -105,15 +105,15 @@ class ModelValidator:
     def model(self):
         if self._model is None:
             with self.model_path.open("rb") as f:
-                self._model = pickle.load(f)  # noqa: S301 - güvenilir kaynak varsayımı
+                self._model = pickle.load(f)  # noqa: S301 - trusted source assumed
         return self._model
 
     def prepare(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Modelde kullanılmayan kolonları (id, tarih vb.) düşürür; label kalır."""
+        """Drops columns the model does not use (ids, dates, ...); the label is kept."""
         return df.drop(columns=[c for c in self.drop_columns if c in df.columns])
 
     def splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """(train_df, test_df). Ayrı dosya yoksa train_sample_model.py ile aynı bölme kullanılır."""
+        """(train_df, test_df). Without separate files, the same split as train_sample_model.py is used."""
         if self._splits is None:
             cfg = self.config
             if cfg.get("train_path") and cfg.get("test_path"):
@@ -130,7 +130,7 @@ class ModelValidator:
         return df.drop(columns=[self.label])
 
     def predictions(self, split: str) -> dict[str, np.ndarray]:
-        """split: 'train' | 'test' -> {'y', 'pred', 'proba'}; sonuçlar önbelleğe alınır."""
+        """split: 'train' | 'test' -> {'y', 'pred', 'proba'}; results are cached."""
         if split not in self._pred_cache:
             df = self.splits()[0 if split == "train" else 1]
             X, y = self.features(df), df[self.label].to_numpy()
@@ -143,11 +143,11 @@ class ModelValidator:
 
     def score(self, metric: str, y, pred, proba) -> float:
         if metric not in METRICS:
-            raise ValueError(f"Bilinmeyen metrik: {metric!r}. Desteklenen: {sorted(METRICS)}")
+            raise ValueError(f"Unknown metric: {metric!r}. Supported: {sorted(METRICS)}")
         fn, needs_proba, _ = METRICS[metric]
         if needs_proba:
             if proba is None:
-                raise ValueError(f"'{metric}' için modelin predict_proba() metodu gerekli")
+                raise ValueError(f"'{metric}' requires the model to implement predict_proba()")
             if metric == "roc_auc" and self.task_type == "multiclass":
                 return float(skm.roc_auc_score(y, proba, multi_class="ovr"))
             return float(fn(y, proba))
@@ -157,12 +157,12 @@ class ModelValidator:
         p = self.predictions(split)
         return self.score(metric, p["y"], p["pred"], p["proba"])
 
-    # ------------------------------------------------------------ çalıştırma
+    # ------------------------------------------------------------ execution
     def validate_check(self, check_cfg: dict[str, Any]) -> ValidationResult:
         check_type = check_cfg["type"]
         fn = self._checks.get(check_type)
         if fn is None:
-            raise ValueError(f"Bilinmeyen model kontrol tipi: {check_type!r}. Mevcut: {sorted(self._checks)}")
+            raise ValueError(f"Unknown model check type: {check_type!r}. Available: {sorted(self._checks)}")
         success, message, details = fn(self, **(check_cfg.get("params") or {}))
         return ValidationResult(
             name=check_cfg["name"],
@@ -174,7 +174,7 @@ class ModelValidator:
 
 
 # ======================================================================
-# Kontroller — her biri (başarılı_mı, mesaj, detay) döndürür
+# Checks — each returns (success, message, details)
 # ======================================================================
 
 
@@ -202,9 +202,9 @@ def _train_test_gap(v: ModelValidator, metrics: list[str], max_relative_degradat
         degradation = (train - test) / abs(train) if higher_better else (test - train) / abs(train or 1e-9)
         details[metric] = {"train": round(train, 4), "test": round(test, 4), "degradation": round(degradation, 4)}
         if degradation > max_relative_degradation:
-            failures.append(f"{metric}: train={train:.3f} test={test:.3f} (düşüş %{degradation * 100:.1f})")
+            failures.append(f"{metric}: train={train:.3f} test={test:.3f} (degradation {degradation * 100:.1f}%)")
     message = "; ".join(failures) if failures else (
-        ", ".join(f"{m} düşüş %{d['degradation'] * 100:.1f}" for m, d in details.items())
+        ", ".join(f"{m} degradation {d['degradation'] * 100:.1f}%" for m, d in details.items())
     )
     details["max_relative_degradation"] = max_relative_degradation
     return not failures, message, details
@@ -218,8 +218,8 @@ def _feature_drift(v: ModelValidator, max_psi: float = 0.2, columns: list[str] |
     drifted = {c: s for c, s in scores.items() if s > max_psi}
     worst = max(scores, key=scores.get) if scores else None
     message = (
-        f"Kayan kolonlar (PSI > {max_psi}): {drifted}" if drifted
-        else f"En yüksek PSI: {worst}={scores.get(worst)}" if worst else "Kolon yok"
+        f"Drifted columns (PSI > {max_psi}): {drifted}" if drifted
+        else f"Highest PSI: {worst}={scores.get(worst)}" if worst else "No columns"
     )
     return not drifted, message, {"psi": scores, "max_psi": max_psi}
 
@@ -228,7 +228,7 @@ def _feature_drift(v: ModelValidator, max_psi: float = 0.2, columns: list[str] |
 def _label_drift(v: ModelValidator, max_psi: float = 0.1):
     train, test = v.splits()
     score = round(psi(train[v.label], test[v.label]), 4)
-    return score <= max_psi, f"Hedef PSI={score} (eşik {max_psi})", {"psi": score, "max_psi": max_psi}
+    return score <= max_psi, f"Target PSI={score} (threshold {max_psi})", {"psi": score, "max_psi": max_psi}
 
 
 @ModelValidator.register("segment_performance")
@@ -247,29 +247,29 @@ def _segment_performance(
             details[f"{col}={segment}"] = {"n": int(len(idx)), metric: value}
             if value < min_value:
                 failures.append(f"{col}={segment}: {metric}={value} (n={len(idx)})")
-    message = "; ".join(failures) if failures else f"{len(details)} segmentin hepsi {metric} >= {min_value}"
+    message = "; ".join(failures) if failures else f"All {len(details)} segments have {metric} >= {min_value}"
     return not failures, message, {"segments": details, "min_value": min_value}
 
 
 @ModelValidator.register("leakage")
 def _leakage(v: ModelValidator, max_single_feature_auc: float = 0.95):
-    """Tek bir kolon hedefi neredeyse mükemmel ayırıyorsa veri sızıntısı şüphesi vardır."""
+    """If a single column separates the target almost perfectly, data leakage is suspected."""
     if v.task_type != "binary":
-        return True, "Sadece binary sınıflandırmada uygulanır", {}
+        return True, "Only applies to binary classification", {}
     train = v.splits()[0]
     y = train[v.label]
     scores = {}
     for col in v.features(train).columns:
         x = train[col]
         if not pd.api.types.is_numeric_dtype(x):
-            x = x.astype(str).map(y.groupby(x.astype(str)).mean())  # hedef ortalaması kodlaması
+            x = x.astype(str).map(y.groupby(x.astype(str)).mean())  # target mean encoding
         x = x.fillna(x.median())
         auc = skm.roc_auc_score(y, x)
         scores[col] = round(max(auc, 1 - auc), 4)
     suspicious = {c: s for c, s in scores.items() if s > max_single_feature_auc}
     worst = max(scores, key=scores.get)
     message = (
-        f"Sızıntı şüphesi (tek kolon AUC > {max_single_feature_auc}): {suspicious}" if suspicious
-        else f"En güçlü tek kolon: {worst} AUC={scores[worst]}"
+        f"Suspected leakage (single-column AUC > {max_single_feature_auc}): {suspicious}" if suspicious
+        else f"Strongest single column: {worst} AUC={scores[worst]}"
     )
     return not suspicious, message, {"single_feature_auc": scores, "max": max_single_feature_auc}

@@ -1,1 +1,1 @@
-"""Gatekeeper: modelin / verinin canlıya çıkmadan önce geçmesi gereken kalite kapısı."""
+"""Gatekeeper: the quality gate a model / dataset must pass before going to production."""

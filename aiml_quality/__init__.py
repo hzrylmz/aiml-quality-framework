@@ -1,3 +1,3 @@
-"""aiml-quality-framework: AI/ML kalite kapısı (Gatekeeper) ve izleme (Watcher) şablon üreticisi."""
+"""aiml-quality-framework: scaffolds an AI/ML quality gate (Gatekeeper) and monitoring (Watcher) template."""
 
 __version__ = "0.1.0"

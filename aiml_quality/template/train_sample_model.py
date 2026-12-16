@@ -1,13 +1,13 @@
-"""Örnek bir churn modeli eğitip models/selected_model.pkl olarak kaydeder.
+"""Trains a sample churn model and saves it as models/selected_model.pkl.
 
-Amaç: model kapısının (test_03_model_gate.py) model testlerini
-denemek. Gerçek projede bu dosyanın yerine kendi eğitim pipeline'ınızın
-ürettiği modeli models/selected_model.pkl olarak koyun.
+Purpose: to try out the model gate tests (test_03_model_gate.py). In a real
+project, replace this file with your own training pipeline and save its
+model as models/selected_model.pkl.
 
-Model, scikit-learn Pipeline'ıdır; ham DataFrame kolonlarını (kategorik
-dahil) doğrudan alır. Gatekeeper ile aynı train/test bölmesini kullanır.
+The model is a scikit-learn Pipeline that takes the raw DataFrame columns
+(including categoricals) directly. It uses the same train/test split as the Gatekeeper.
 
-Kullanım:
+Usage:
     python train_sample_model.py
 """
 
@@ -32,7 +32,7 @@ def main() -> None:
     cfg = rules["model_gate"]
     df = DataLoader(rules["dataset"]["path"]).load()
 
-    # Gatekeeper'daki ModelValidator ile aynı bölme -> test seti modele görünmez
+    # Same split as the Gatekeeper's ModelValidator -> the model never sees the test set
     test_df = df.sample(frac=cfg.get("test_size", 0.3), random_state=cfg.get("random_state", 42))
     train_df = df.drop(test_df.index)
 
@@ -66,9 +66,9 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("wb") as f:
         pickle.dump(model, f)
-    print(f"Model kaydedildi: {out}")
+    print(f"Model saved: {out}")
     print(f"Test accuracy={acc:.3f}  roc_auc={auc:.3f}")
-    print("Şimdi: pytest gatekeeper/tests -v  (model testleri artık aktif)")
+    print("Next: pytest gatekeeper/tests -v  (model tests are now active)")
 
 
 if __name__ == "__main__":

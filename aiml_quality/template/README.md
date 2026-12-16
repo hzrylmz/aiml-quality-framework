@@ -1,28 +1,32 @@
-# AI/ML Kalite Kapısı Projesi
+# AI/ML Quality Gate Project
 
-Bu proje `aiml-quality init` ile oluşturuldu.
+This project was created with `aiml-quality init`.
 
-## Hızlı başlangıç
+## Quick start
 
 ```bash
-python create_sample_data.py          # örnek veri (data/processed_data.parquet)
-pytest gatekeeper/tests -v            # kalite kapısı -> reports/gatekeeper/latest_report.md
-python train_sample_model.py          # (opsiyonel) örnek model -> model testleri aktifleşir
-python -m watcher.run_monitoring      # izleme hattı (placeholder)
+python create_sample_data.py          # sample data (data/processed_data.parquet)
+pytest gatekeeper/tests -v            # quality gate -> reports/gatekeeper/latest_report.md
+python train_sample_model.py          # (optional) sample model -> model tests activate
+python -m watcher.run_monitoring      # monitoring pipeline (placeholder)
 ```
 
-## Kendi projenize uyarlama
+## Adapting it to your project
 
-1. Kendi verinizi `data/processed_data.parquet` olarak koyun (veya `configs/gatekeeper_rules.yaml` → `dataset.path`).
-2. `configs/gatekeeper_rules.yaml` içindeki kolon adlarını ve eşikleri kendi verinize göre düzenleyin.
-3. Eğitilmiş modelinizi `models/selected_model.pkl` olarak kaydedin (scikit-learn uyumlu: `predict` / `predict_proba`).
-4. `pytest gatekeeper/tests -v` → karar: **GO / KOŞULLU GO / NO-GO**.
+1. Put your own data at `data/processed_data.parquet` (or change `dataset.path` in `configs/gatekeeper_rules.yaml`).
+2. Adjust the column names and thresholds in `configs/gatekeeper_rules.yaml` to match your data.
+3. Save your trained model as `models/selected_model.pkl` (scikit-learn compatible: `predict` / `predict_proba`).
+4. Run `pytest gatekeeper/tests -v` to get the decision: **GO / CONDITIONAL GO / NO-GO**.
 
-| Klasör | Görev |
+For Turkish reports, set `report.language: tr` in `configs/gatekeeper_rules.yaml`.
+
+| Folder | Purpose |
 |---|---|
-| `configs/` | Tüm kurallar ve eşikler (koddan bağımsız) |
-| `shared/` | Veri okuma, YAML okuma, karar motoru |
-| `gatekeeper/validators/` | GX, Pandas ve scikit-learn sarmalayıcıları |
-| `gatekeeper/tests/` | Kuralları çalıştıran pytest testleri |
-| `watcher/` | Canlı sonrası drift izleme (Evidently için iskelet; `pip install evidently`) |
-| `reports/` | Üretilen karar raporları |
+| `configs/` | All rules and thresholds (separate from code) |
+| `shared/` | Data loading, YAML loading, decision engine |
+| `gatekeeper/validators/` | GX, pandas and scikit-learn wrappers |
+| `gatekeeper/tests/` | pytest tests that run the rules |
+| `watcher/` | Post-production drift monitoring (Evidently skeleton; `pip install evidently`) |
+| `reports/` | Generated decision reports |
+
+Full documentation: https://github.com/hzrylmz/aiml-quality-framework

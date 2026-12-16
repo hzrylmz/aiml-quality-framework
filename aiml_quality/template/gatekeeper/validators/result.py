@@ -1,4 +1,4 @@
-"""Tüm doğrulayıcıların döndürdüğü ortak sonuç nesnesi."""
+"""Common result object returned by every validator."""
 
 from __future__ import annotations
 

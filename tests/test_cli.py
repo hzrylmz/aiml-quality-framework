@@ -1,4 +1,4 @@
-"""aiml-quality CLI testleri: şablon kopyalama ve üzerine yazmama davranışı."""
+"""aiml-quality CLI tests: template copying and no-overwrite behaviour."""
 
 from pathlib import Path
 
@@ -33,20 +33,20 @@ EXPECTED = [
 def test_init_creates_template(tmp_path: Path):
     assert main(["init", str(tmp_path)]) == 0
     for rel in EXPECTED:
-        assert (tmp_path / rel).is_file(), f"eksik: {rel}"
+        assert (tmp_path / rel).is_file(), f"missing: {rel}"
     assert not list(tmp_path.rglob("__pycache__"))
 
 
 def test_init_does_not_overwrite(tmp_path: Path, capsys):
     target = tmp_path / "pytest.ini"
-    target.write_text("KULLANICI DOSYASI")
+    target.write_text("USER FILE")
     assert main(["init", str(tmp_path)]) == 0
-    assert target.read_text() == "KULLANICI DOSYASI"
-    assert "UYARI" in capsys.readouterr().out
+    assert target.read_text() == "USER FILE"
+    assert "WARNING" in capsys.readouterr().out
 
 
 def test_init_force_overwrites(tmp_path: Path):
     target = tmp_path / "pytest.ini"
-    target.write_text("ESKİ")
+    target.write_text("OLD")
     assert main(["init", str(tmp_path), "--force"]) == 0
     assert "[pytest]" in target.read_text()

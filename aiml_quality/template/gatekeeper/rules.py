@@ -1,4 +1,4 @@
-"""configs/gatekeeper_rules.yaml okuma ve pytest parametrelerine dönüştürme."""
+"""Reads configs/gatekeeper_rules.yaml and turns rules into pytest parameters."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ def load_rules() -> dict[str, Any]:
 
 
 def rule_params(section: str) -> list:
-    """YAML bölümündeki her kuralı, severity marker'ı taşıyan bir pytest.param'a çevirir.
+    """Turns every rule in a YAML section into a pytest.param carrying a severity marker.
 
-    Test id'si kuralın 'name' alanıdır -> raporlarda ve -k filtrelerinde kullanılır.
+    The test id is the rule's 'name' -> used in reports and -k filters.
     """
     return [
         pytest.param(rule, id=rule["name"], marks=pytest.mark.severity(rule.get("severity", "NO-GO")))

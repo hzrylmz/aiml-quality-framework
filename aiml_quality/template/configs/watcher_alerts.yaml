@@ -1,24 +1,24 @@
 # =====================================================================
-# WATCHER ALARM ŞABLONU  (canlı sonrası izleme - Evidently AI için)
+# WATCHER ALERT TEMPLATE  (post-production monitoring - for Evidently AI)
 # ---------------------------------------------------------------------
-# Şu an placeholder'dır. Evidently entegrasyonu eklendiğinde
-# watcher/monitors/drift_monitor.py bu dosyayı okuyacaktır.
+# This is a placeholder for now. Once the Evidently integration is added,
+# watcher/monitors/drift_monitor.py will read this file.
 # =====================================================================
 
 reference_data:
-  path: data/processed_data.parquet     # Eğitimde kullanılan referans veri
+  path: data/processed_data.parquet     # Reference data used for training
 
 current_data:
-  path: data/live/current_batch.parquet # Canlıdan toplanan son veri
+  path: data/live/current_batch.parquet # Latest data collected in production
 
 schedule:
-  cron: "0 6 * * *"                     # Her gün 06:00
+  cron: "0 6 * * *"                     # Every day at 06:00
 
 report:
   output_dir: reports/watcher
 
 alerts: []
-# Örnek (Evidently entegrasyonu sonrası):
+# Example (after the Evidently integration):
 # alerts:
 #   - name: dataset_drift
 #     metric: DatasetDriftMetric

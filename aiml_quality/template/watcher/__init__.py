@@ -1,1 +1,1 @@
-"""Watcher: canlıdaki modelin veri / tahmin kaymasını (drift) izleyen hat."""
+"""Watcher: the pipeline that monitors data / prediction drift of the model in production."""
