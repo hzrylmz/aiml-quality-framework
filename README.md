@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/hzrylmz/aiml-quality-framework/actions/workflows/ci.yml"><img src="https://github.com/hzrylmz/aiml-quality-framework/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/aiml-quality-framework/"><img src="https://img.shields.io/pypi/v/aiml-quality-framework?color=3775A9&logo=pypi&logoColor=white" alt="PyPI"></a>
   <img src="https://img.shields.io/badge/python-3.10%20%E2%80%93%203.14-3776AB?logo=python&logoColor=white" alt="Python 3.10–3.14">
   <img src="https://img.shields.io/badge/pytest-based-0A9EDC?logo=pytest&logoColor=white" alt="pytest">
   <img src="https://img.shields.io/badge/Great%20Expectations-1.x-FF6310" alt="Great Expectations 1.x">
@@ -84,7 +85,7 @@ Tests never call libraries directly; validator classes sit in between. When a li
 ```bash
 # 1) Install (Python 3.10–3.14, a virtual environment is recommended)
 python -m venv .venv && source .venv/bin/activate
-pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"
+pip install aiml-quality-framework
 
 # 2) Scaffold the template in a new project
 mkdir churn-quality && cd churn-quality
@@ -287,8 +288,8 @@ data_quality:
 
 | Command | Installs |
 |---|---|
-| `pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"` | Gatekeeper: pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn |
-| `pip install "aiml-quality-framework[watcher] @ git+https://github.com/hzrylmz/aiml-quality-framework.git"` | All of the above plus Evidently (for the Watcher) |
+| `pip install aiml-quality-framework` | Gatekeeper: pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn |
+| `pip install "aiml-quality-framework[watcher]"` | All of the above plus Evidently (for the Watcher) |
 
 ---
 

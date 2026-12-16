@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/hzrylmz/aiml-quality-framework/actions/workflows/ci.yml"><img src="https://github.com/hzrylmz/aiml-quality-framework/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/aiml-quality-framework/"><img src="https://img.shields.io/pypi/v/aiml-quality-framework?color=3775A9&logo=pypi&logoColor=white" alt="PyPI"></a>
   <img src="https://img.shields.io/badge/python-3.10%20%E2%80%93%203.14-3776AB?logo=python&logoColor=white" alt="Python 3.10–3.14">
   <img src="https://img.shields.io/badge/pytest-tabanlı-0A9EDC?logo=pytest&logoColor=white" alt="pytest">
   <img src="https://img.shields.io/badge/Great%20Expectations-1.x-FF6310" alt="Great Expectations 1.x">
@@ -84,7 +85,7 @@ Testler kütüphaneleri doğrudan çağırmaz; araya validator sınıfları gire
 ```bash
 # 1) Kurulum (Python 3.10–3.14, sanal ortam önerilir)
 python -m venv .venv && source .venv/bin/activate
-pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"
+pip install aiml-quality-framework
 
 # 2) Yeni bir projede şablonu oluşturun
 mkdir churn-quality && cd churn-quality
@@ -359,7 +360,7 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 <summary><b>5️⃣ CI'a bağlayın (GitHub Actions)</b></summary>
 
 ```yaml
-- run: pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"
+- run: pip install aiml-quality-framework
 - run: pytest gatekeeper/tests -v
 - uses: actions/upload-artifact@v4
   if: always()
@@ -387,8 +388,8 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 
 | Komut | Ne kurar |
 |---|---|
-| `pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"` | Gatekeeper: pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn |
-| `pip install "aiml-quality-framework[watcher] @ git+https://github.com/hzrylmz/aiml-quality-framework.git"` | Yukarıdakilere ek olarak Evidently (Watcher için) |
+| `pip install aiml-quality-framework` | Gatekeeper: pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn |
+| `pip install "aiml-quality-framework[watcher]"` | Yukarıdakilere ek olarak Evidently (Watcher için) |
 
 ---
 

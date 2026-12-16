@@ -184,7 +184,7 @@ def _min_positive_rate(v, min_rate: float):
 
 ```yaml
 # GitHub Actions
-- run: pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"
+- run: pip install aiml-quality-framework
 - run: pytest gatekeeper/tests -v
 - uses: actions/upload-artifact@v4
   if: always()
