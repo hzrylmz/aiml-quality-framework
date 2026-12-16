@@ -1,0 +1,181 @@
+# =====================================================================
+# GATEKEEPER KURALLARI  (canlı öncesi kalite kapısı)
+# ---------------------------------------------------------------------
+# Tüm kurallar burada yönetilir; test kodu değişmeden kural eklenebilir.
+#
+# severity değerleri:
+#   NO-GO       -> kural ihlal edilirse model/veri canlıya ÇIKAMAZ
+#   KOŞULLU GO  -> ihlal raporlanır, onayla canlıya çıkılabilir
+#
+# Karar mantığı (shared/decision_engine.py):
+#   * En az bir NO-GO ihlali            -> NO-GO
+#   * Sadece KOŞULLU GO ihlalleri        -> KOŞULLU GO
+#   * İhlal yok                          -> GO
+#   * SKIPPED testler kararı etkilemez, raporda not olarak listelenir.
+#   * severity tanımsız başarısız test   -> güvenli tarafta kalınır: NO-GO
+# =====================================================================
+
+project:
+  name: churn-model            # Raporlarda görünen proje adı
+
+dataset:
+  path: data/processed_data.parquet
+
+report:
+  output_dir: reports/gatekeeper
+
+# ---------------------------------------------------------------------
+# 1) YAPISAL VERİ KALİTESİ  (Great Expectations v1.x)
+#    expectation: gx.expectations altındaki sınıfın snake_case adı
+#    kwargs     : expectation sınıfına aynen geçilen parametreler
+# ---------------------------------------------------------------------
+data_quality:
+  - name: row_count_min
+    expectation: expect_table_row_count_to_be_between
+    kwargs: { min_value: 100 }
+    severity: NO-GO
+
+  - name: schema_required_columns
+    expectation: expect_table_columns_to_match_set
+    kwargs:
+      column_set: [customer_id, age, income, tenure_months, monthly_charges,
+                   total_charges, contract_type, signup_date, last_activity_date, churn]
+      exact_match: false
+    severity: NO-GO
+
+  - name: customer_id_not_null
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: customer_id }
+    severity: NO-GO
+
+  - name: customer_id_unique
+    expectation: expect_column_values_to_be_unique
+    kwargs: { column: customer_id }
+    severity: NO-GO
+
+  - name: target_not_null
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: churn }
+    severity: NO-GO
+
+  - name: target_binary
+    expectation: expect_column_values_to_be_in_set
+    kwargs: { column: churn, value_set: [0, 1] }
+    severity: NO-GO
+
+  - name: age_range
+    expectation: expect_column_values_to_be_between
+    kwargs: { column: age, min_value: 18, max_value: 100 }
+    severity: NO-GO
+
+  - name: income_mostly_present
+    # %95'i dolu olmalı (mostly) -> az sayıda eksik tolere edilir
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: income, mostly: 0.95 }
+    severity: KOŞULLU GO
+
+  - name: monthly_charges_range
+    expectation: expect_column_values_to_be_between
+    kwargs: { column: monthly_charges, min_value: 0, max_value: 1000 }
+    severity: KOŞULLU GO
+
+  - name: contract_type_allowed
+    expectation: expect_column_values_to_be_in_set
+    kwargs: { column: contract_type, value_set: [monthly, yearly, two_year] }
+    severity: KOŞULLU GO
+
+# ---------------------------------------------------------------------
+# 2) İŞ KURALLARI  (Pandas - çapraz kolon / özel kurallar)
+#    type: expression -> pandas DataFrame.eval ifadesi; her satır için True olmalı
+#          when (opsiyonel) -> kural sadece bu koşulu sağlayan satırlara uygulanır
+#    type: custom     -> business_validator.py içinde @register ile tanımlı fonksiyon
+#    max_violation_ratio -> tolere edilen ihlal oranı (0.0 = hiç ihlal yok)
+# ---------------------------------------------------------------------
+business_rules:
+  - name: activity_after_signup
+    type: expression
+    rule: "last_activity_date >= signup_date"
+    max_violation_ratio: 0.0
+    severity: NO-GO
+
+  - name: total_covers_monthly
+    type: expression
+    when: "tenure_months >= 1"
+    rule: "total_charges >= monthly_charges"
+    max_violation_ratio: 0.01
+    severity: KOŞULLU GO
+
+  - name: no_future_dates
+    type: custom
+    function: no_future_dates
+    params: { columns: [signup_date, last_activity_date] }
+    max_violation_ratio: 0.0
+    severity: NO-GO
+
+  - name: target_class_balance
+    type: custom
+    function: min_class_ratio
+    params: { column: churn, min_ratio: 0.05 }
+    severity: KOŞULLU GO
+
+# ---------------------------------------------------------------------
+# 3) MODEL KAPISI  (scikit-learn + numpy)
+#    models/selected_model.pkl yoksa bu testler otomatik SKIPPED olur.
+#    Model: scikit-learn uyumlu (predict / predict_proba) pickle nesnesi;
+#    kategorik dönüşümleri içeren bir sklearn Pipeline önerilir.
+#
+#    Kontrol tipleri: performance | train_test_gap | feature_drift |
+#                     label_drift | segment_performance | leakage
+#    Metrikler: accuracy, balanced_accuracy, precision, recall, f1, f1_macro,
+#               roc_auc, log_loss, brier, r2, mae, rmse, mape
+# ---------------------------------------------------------------------
+model_gate:
+  model_path: models/selected_model.pkl
+  label: churn
+  task_type: binary                # binary | multiclass | regression
+  cat_features: [contract_type]
+  drop_columns: [customer_id, signup_date, last_activity_date]
+  # Ayrı train/test dosyası yoksa dataset bu oranla bölünür
+  # (train_sample_model.py de aynı bölmeyi kullanır)
+  train_path: null
+  test_path: null
+  test_size: 0.3
+  random_state: 42
+
+  checks:
+    - name: test_performance_threshold
+      type: performance
+      params:
+        min: { accuracy: 0.60, roc_auc: 0.65 }
+      severity: NO-GO
+
+    - name: calibration_brier
+      type: performance
+      params:
+        max: { brier: 0.25 }        # düşük daha iyi
+      severity: KOŞULLU GO
+
+    - name: overfitting_gap
+      type: train_test_gap
+      params: { metrics: [roc_auc, accuracy], max_relative_degradation: 0.15 }
+      severity: KOŞULLU GO
+
+    - name: feature_drift_train_test
+      type: feature_drift
+      params: { max_psi: 0.2 }
+      severity: KOŞULLU GO
+
+    - name: label_drift_train_test
+      type: label_drift
+      params: { max_psi: 0.1 }
+      severity: KOŞULLU GO
+
+    - name: segment_fairness
+      type: segment_performance
+      params: { metric: roc_auc, min_value: 0.55, columns: [contract_type], min_segment_size: 30 }
+      severity: KOŞULLU GO
+
+    - name: target_leakage
+      type: leakage
+      params: { max_single_feature_auc: 0.95 }
+      severity: NO-GO

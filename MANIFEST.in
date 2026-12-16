@@ -1,0 +1,5 @@
+include README.md
+recursive-include aiml_quality/template *
+recursive-include aiml_quality/template .gitkeep .gitignore
+global-exclude __pycache__ *.py[cod] .DS_Store
+prune aiml_quality/template/.pytest_cache

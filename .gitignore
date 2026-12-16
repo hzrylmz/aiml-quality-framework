@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.DS_Store
+
+# Şablon geliştirme sırasında üretilen dosyalar
+aiml_quality/template/data/*
+!aiml_quality/template/data/.gitkeep
+aiml_quality/template/models/*
+!aiml_quality/template/models/.gitkeep
+aiml_quality/template/reports/gatekeeper/*
+!aiml_quality/template/reports/gatekeeper/.gitkeep
+aiml_quality/template/reports/watcher/*
+!aiml_quality/template/reports/watcher/.gitkeep

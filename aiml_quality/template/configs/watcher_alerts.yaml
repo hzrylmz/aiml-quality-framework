@@ -1,0 +1,36 @@
+# =====================================================================
+# WATCHER ALARM ŞABLONU  (canlı sonrası izleme - Evidently AI için)
+# ---------------------------------------------------------------------
+# Şu an placeholder'dır. Evidently entegrasyonu eklendiğinde
+# watcher/monitors/drift_monitor.py bu dosyayı okuyacaktır.
+# =====================================================================
+
+reference_data:
+  path: data/processed_data.parquet     # Eğitimde kullanılan referans veri
+
+current_data:
+  path: data/live/current_batch.parquet # Canlıdan toplanan son veri
+
+schedule:
+  cron: "0 6 * * *"                     # Her gün 06:00
+
+report:
+  output_dir: reports/watcher
+
+alerts: []
+# Örnek (Evidently entegrasyonu sonrası):
+# alerts:
+#   - name: dataset_drift
+#     metric: DatasetDriftMetric
+#     threshold: 0.3
+#     severity: critical
+#     notify: [email, teams]
+#   - name: target_drift
+#     metric: ColumnDriftMetric
+#     column: churn
+#     threshold: 0.1
+#     severity: warning
+
+notifications:
+  email: []
+  teams_webhook: null
