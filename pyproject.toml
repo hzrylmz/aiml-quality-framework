@@ -9,6 +9,7 @@ description = "CLI that scaffolds a pytest-based AI/ML quality gate (Gatekeeper)
 readme = "README.md"
 requires-python = ">=3.10,<3.15"
 license = "MIT"
+authors = [{ name = "hzrylmz" }]
 license-files = ["LICENSE"]
 keywords = ["mlops", "data-quality", "great-expectations", "scikit-learn", "evidently", "pytest", "quality-gate"]
 classifiers = [
