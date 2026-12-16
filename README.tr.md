@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/assets/banner.tr.svg" alt="aiml-quality-framework" width="100%">
+  <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/banner.tr.svg" alt="aiml-quality-framework" width="100%">
 </p>
 
 <p align="center">
-  <a href="README.md">🇬🇧 English</a> · <b>🇹🇷 Türkçe</b>
+  <a href="https://github.com/hzrylmz/aiml-quality-framework/blob/main/README.md">🇬🇧 English</a> · <b>🇹🇷 Türkçe</b>
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/pytest-tabanlı-0A9EDC?logo=pytest&logoColor=white" alt="pytest">
   <img src="https://img.shields.io/badge/Great%20Expectations-1.x-FF6310" alt="Great Expectations 1.x">
   <img src="https://img.shields.io/badge/scikit--learn-model%20gate-F7931E?logo=scikitlearn&logoColor=white" alt="scikit-learn">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-22c55e" alt="MIT"></a>
+  <a href="https://github.com/hzrylmz/aiml-quality-framework/blob/main/LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-22c55e" alt="MIT"></a>
 </p>
 
 <p align="center">
@@ -416,4 +416,4 @@ pytest                      # CLI testleri
 
 ## 📄 Lisans
 
-[MIT](LICENSE)
+[MIT](https://github.com/hzrylmz/aiml-quality-framework/blob/main/LICENSE)

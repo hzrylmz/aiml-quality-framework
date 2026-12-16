@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="aiml-quality-framework" width="100%">
+  <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/banner.svg" alt="aiml-quality-framework" width="100%">
 </p>
 
 <p align="center">
-  <b>🇬🇧 English</b> · <a href="README.tr.md">🇹🇷 Türkçe</a>
+  <b>🇬🇧 English</b> · <a href="https://github.com/hzrylmz/aiml-quality-framework/blob/main/README.tr.md">🇹🇷 Türkçe</a>
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/pytest-based-0A9EDC?logo=pytest&logoColor=white" alt="pytest">
   <img src="https://img.shields.io/badge/Great%20Expectations-1.x-FF6310" alt="Great Expectations 1.x">
   <img src="https://img.shields.io/badge/scikit--learn-model%20gate-F7931E?logo=scikitlearn&logoColor=white" alt="scikit-learn">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT"></a>
+  <a href="https://github.com/hzrylmz/aiml-quality-framework/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT"></a>
 </p>
 
 <p align="center">
@@ -270,7 +270,7 @@ data_quality:
     severity: CONDITIONAL GO
 ```
 
-📖 **The full reference** (rule types, model check types, metrics, custom rules, CI example, report language) is in **[docs/configuration.md](docs/configuration.md)**.
+📖 **The full reference** (rule types, model check types, metrics, custom rules, CI example, report language) is in **[docs/configuration.md](https://github.com/hzrylmz/aiml-quality-framework/blob/main/docs/configuration.md)**.
 
 ---
 
@@ -317,4 +317,4 @@ The template itself lives in `aiml_quality/template/`. Changes made there are co
 
 ## 📄 License
 
-[MIT](LICENSE)
+[MIT](https://github.com/hzrylmz/aiml-quality-framework/blob/main/LICENSE)
