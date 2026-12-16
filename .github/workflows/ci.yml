@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Paketi kur
+        run: pip install .
+
+      - name: CLI testleri
+        run: |
+          pip install pytest
+          pytest tests -v
+
+      - name: Uçtan uca akış (init -> veri -> gatekeeper -> model -> gatekeeper -> NO-GO senaryosu)
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir demo && cd demo
+          aiml-quality init
+
+          python create_sample_data.py
+          pytest gatekeeper/tests -q
+          grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
+
+          python train_sample_model.py
+          pytest gatekeeper/tests -q
+          grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
+
+          python create_sample_data.py --inject-errors
+          if pytest gatekeeper/tests -q; then echo "Hatalı veri NO-GO vermeliydi"; exit 1; fi
+          grep -q '"decision": "NO-GO"' reports/gatekeeper/latest_report.json
+
+          python -m watcher.run_monitoring
+
+      - name: Örnek raporu yükle
+        if: always() && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gatekeeper-report
+          path: ${{ runner.temp }}/demo/reports/gatekeeper/

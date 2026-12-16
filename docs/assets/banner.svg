@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="aiml-quality-framework: AI/ML kalite kapısı ve izleme şablonu">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#818cf8"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.04"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="320" rx="20" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="20" fill="url(#grid)"/>
+
+  <!-- Başlık -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="64" y="104" font-size="20" font-weight="600" fill="#38bdf8" letter-spacing="3">AI / ML QUALITY GATE</text>
+    <text x="64" y="160" font-size="52" font-weight="800" fill="#f8fafc">aiml-quality-framework</text>
+    <rect x="64" y="180" width="140" height="5" rx="2.5" fill="url(#accent)"/>
+    <text x="64" y="226" font-size="22" fill="#cbd5e1">Prod öncesi kalite kapısı + prod sonrası izleme şablonu.</text>
+    <text x="64" y="258" font-size="22" fill="#cbd5e1">Tek komut: <tspan font-family="SFMono-Regular, Menlo, Consolas, monospace" fill="#f8fafc">aiml-quality init</tspan></text>
+  </g>
+
+  <!-- Karar kartları -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="20">
+    <g transform="translate(860 62)">
+      <rect width="276" height="56" rx="12" fill="#052e16" stroke="#22c55e" stroke-width="2"/>
+      <circle cx="30" cy="28" r="9" fill="#22c55e"/>
+      <text x="54" y="35" fill="#bbf7d0">GO</text>
+      <text x="252" y="35" fill="#4ade80" font-weight="500" font-size="16" text-anchor="end">canlıya çık</text>
+    </g>
+    <g transform="translate(860 132)">
+      <rect width="276" height="56" rx="12" fill="#422006" stroke="#eab308" stroke-width="2"/>
+      <circle cx="30" cy="28" r="9" fill="#eab308"/>
+      <text x="54" y="35" fill="#fef08a">KOŞULLU GO</text>
+      <text x="252" y="35" fill="#facc15" font-weight="500" font-size="16" text-anchor="end">onayla</text>
+    </g>
+    <g transform="translate(860 202)">
+      <rect width="276" height="56" rx="12" fill="#450a0a" stroke="#ef4444" stroke-width="2"/>
+      <circle cx="30" cy="28" r="9" fill="#ef4444"/>
+      <text x="54" y="35" fill="#fecaca">NO-GO</text>
+      <text x="252" y="35" fill="#f87171" font-weight="500" font-size="16" text-anchor="end">durdur</text>
+    </g>
+  </g>
+</svg>

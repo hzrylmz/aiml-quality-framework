@@ -1,177 +1,265 @@
-# aiml-quality-framework
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="aiml-quality-framework" width="100%">
+</p>
 
-AI/ML projeleri için **pytest tabanlı kalite kapısı** şablonu üreten Python paketi.
+<p align="center">
+  <a href="https://github.com/hzrylmz/aiml-quality-framework/actions/workflows/ci.yml"><img src="https://github.com/hzrylmz/aiml-quality-framework/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.10%20%E2%80%93%203.14-3776AB?logo=python&logoColor=white" alt="Python 3.10–3.14">
+  <img src="https://img.shields.io/badge/pytest-tabanlı-0A9EDC?logo=pytest&logoColor=white" alt="pytest">
+  <img src="https://img.shields.io/badge/Great%20Expectations-1.x-FF6310" alt="Great Expectations 1.x">
+  <img src="https://img.shields.io/badge/scikit--learn-model%20gate-F7931E?logo=scikitlearn&logoColor=white" alt="scikit-learn">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-22c55e" alt="MIT"></a>
+</p>
 
-Tek komutla (`aiml-quality init`) herhangi bir proje klasörüne iki hattan oluşan bir test otomasyon yapısı kurar:
+<p align="center">
+  <b>Modeliniz canlıya çıkmaya hazır mı?</b><br>
+  Veriyi, iş kurallarını ve modeli tek bir pytest koşusunda sınayın ve<br>
+  <b>🟢 GO · 🟡 KOŞULLU GO · 🔴 NO-GO</b> kararını raporlu olarak alın.
+</p>
 
-- **Gatekeeper**: Canlı öncesi kalite kapısı. Veri kalitesi (Great Expectations), iş kuralları (Pandas) ve model kalitesi (scikit-learn: performans, overfitting, drift, segment, sızıntı) kontrollerini çalıştırır, sonunda **GO / KOŞULLU GO / NO-GO** kararı verir.
-- **Watcher**: Canlı sonrası izleme. Evidently AI ile drift izleme için hazır bir iskelettir (opsiyonel kurulum: `[watcher]`).
-
-| | Gatekeeper (prod öncesi) | Watcher (prod sonrası) |
-|---|---|---|
-| Soru | Model ve veri canlıya çıkabilir mi? | Canlıdaki model bozuluyor mu? |
-| Ne zaman | CI/CD'de, her model veya veri güncellemesinde | Zamanlanmış görevle (ör. her gün) |
-| Araçlar | Great Expectations, pandas, scikit-learn | Evidently AI |
-| Kurallar | `configs/gatekeeper_rules.yaml` | `configs/watcher_alerts.yaml` |
-| Çıktı | GO / KOŞULLU GO / NO-GO raporu | Drift alarmları |
-| Durum | ✅ Hazır | 🚧 İskelet (yol haritasında) |
-
-Kurallar koddan ayrıdır: tümü `configs/gatekeeper_rules.yaml` içinde yönetilir. Yeni kural eklemek için test kodu yazmak gerekmez.
+<p align="center">
+  <a href="#-30-saniyede-başlayın">Hızlı başlangıç</a> •
+  <a href="#-nasıl-çalışır">Nasıl çalışır</a> •
+  <a href="#-kendi-projenize-uyarlayın">Uyarlama</a> •
+  <a href="#-yol-haritası">Yol haritası</a>
+</p>
 
 ---
 
-## Gereksinimler
+## ✨ Neden?
 
-- Python **3.10 – 3.14**
-- Bir sanal ortam (venv) kullanmanız önerilir.
+ML projelerinde "model hazır mı?" sorusu çoğu zaman bir notebook'a bakılarak cevaplanır. **aiml-quality-framework** bu kararı tekrarlanabilir, denetlenebilir ve CI'a bağlanabilir bir sürece çevirir:
 
-## Kurulum
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 🧱 Tek komutla kurulum
+`aiml-quality init` her proje klasörüne çalışmaya hazır, modüler bir test yapısı kurar. Mevcut dosyalarınızın üzerine yazmaz.
+
+</td>
+<td width="33%" valign="top">
+
+### 📜 Kurallar YAML'da
+Şema, boş değer, aralık, iş kuralı ve model eşiklerinin hepsi `gatekeeper_rules.yaml` içinde. Yeni kural eklemek için kod yazmanız gerekmez.
+
+</td>
+<td width="33%" valign="top">
+
+### 🚦 Net karar
+Her kuralın bir önemi (severity) vardır. Sonuçta bir **GO / KOŞULLU GO / NO-GO** kararı ile JSON ve Markdown rapor üretilir.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🧪 Veri kalitesi
+Great Expectations v1.x ile şema, null, benzersizlik ve aralık kontrolleri yapılır. Kalıcı bir GX context gerekmez.
+
+</td>
+<td valign="top">
+
+### 🤖 Model kapısı
+Performans eşikleri, overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir. Model yoksa bu testler otomatik atlanır.
+
+</td>
+<td valign="top">
+
+### 🏗️ POM mimarisi
+Testler kütüphaneleri doğrudan çağırmaz; araya validator sınıfları girer. Kütüphane değişirse yalnızca bir dosya güncellenir.
+
+</td>
+</tr>
+</table>
+
+---
+
+## 🚀 30 saniyede başlayın
 
 ```bash
-# 1) Sanal ortam oluşturun (Python 3.10–3.12)
-python3.12 -m venv .venv
-source .venv/bin/activate            # Windows: .venv\Scripts\activate
+# 1) Kurulum (Python 3.10–3.14, sanal ortam önerilir)
+python -m venv .venv && source .venv/bin/activate
+pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"
 
-# 2) Paketi GitHub'dan kurun. Tüm bağımlılıklar otomatik yüklenir
-#    (pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn).
-pip install "git+https://github.com/<KULLANICI>/aiml-quality-framework.git"
-
-# Watcher (canlı sonrası izleme) için Evidently ile birlikte:
-pip install "aiml-quality-framework[watcher] @ git+https://github.com/<KULLANICI>/aiml-quality-framework.git"
-```
-
-Geliştirme için (kaynak koddan, düzenlenebilir kurulum):
-
-```bash
-git clone https://github.com/<KULLANICI>/aiml-quality-framework.git
-cd aiml-quality-framework
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e .
-pytest                               # CLI testleri
-```
-
-## Kullanım
-
-```bash
+# 2) Yeni bir projede şablonu oluşturun
 mkdir churn-quality && cd churn-quality
-aiml-quality init                    # şablonu bulunulan klasöre kopyalar
+aiml-quality init
 
-python create_sample_data.py         # örnek veri: data/processed_data.parquet
-pytest gatekeeper/tests -v           # kalite kapısını çalıştırır
+# 3) Örnek veriyle kalite kapısını çalıştırın
+python create_sample_data.py
+pytest gatekeeper/tests -v
 ```
 
-Çıktının sonunda karar ve rapor yolları görünür:
+Testler bittiğinde karar ve rapor yolları terminalde görünür:
 
-```
-============================ GATEKEEPER KARARI =============================
+```text
+gatekeeper/tests/test_01_data_quality.py::test_data_quality[customer_id_unique] PASSED
+gatekeeper/tests/test_02_business_rules.py::test_business_rule[no_future_dates] PASSED
+gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPED
+...
+============================== GATEKEEPER KARARI ===============================
 Karar : GO
-JSON  : reports/gatekeeper/gatekeeper_report_20261216_101500.json
-MD    : reports/gatekeeper/gatekeeper_report_20261216_101500.md
+JSON  : reports/gatekeeper/gatekeeper_report_20261216_212749.json
+MD    : reports/gatekeeper/gatekeeper_report_20261216_212749.md
+======================== 15 passed, 8 skipped in 1.50s =========================
 ```
 
-Her çalıştırmanın raporu zaman damgalı olarak saklanır. En son rapora her zaman `reports/gatekeeper/latest_report.{json,md}` yolundan ulaşabilirsiniz.
+### 🎬 Üç senaryoyu deneyin
 
-### CLI seçenekleri
-
-| Komut | Açıklama |
+| Komut | Sonuç |
 |---|---|
-| `aiml-quality init` | Şablonu bulunulan klasöre kopyalar |
-| `aiml-quality init <klasör>` | Şablonu belirtilen klasöre kopyalar (yoksa oluşturur) |
-| `aiml-quality init --force` | Var olan dosyaların üzerine yazar. Bu seçenek olmadan mevcut dosyalar korunur ve uyarı verilir. |
-| `aiml-quality --version` | Sürümü gösterir |
+| `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model henüz olmadığı için model testleri `SKIPPED` geçer. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. 23 testin tamamı, model kontrolleri dahil, aktif olarak çalışır. |
+| `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır. |
 
-### Senaryoları deneyin
+<details>
+<summary><b>📄 Örnek NO-GO raporu</b> (<code>reports/gatekeeper/latest_report.md</code>)</summary>
 
-| Komut | Beklenen sonuç |
-|---|---|
-| `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**, model testleri SKIPPED |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**, model testleri aktif (performans, overfitting, drift, segment, sızıntı) |
-| `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO** (tekrar eden ID, aralık dışı yaş, gelecek tarih…) |
+> # Gatekeeper Karar Raporu: churn-model
+>
+> **Karar: 🔴 NO-GO**
+>
+> | Toplam | Başarılı | Başarısız | Hata | Atlanan |
+> |---:|---:|---:|---:|---:|
+> | 23 | 16 | 7 | 0 | 0 |
+>
+> ## 🔴 Engelleyici ihlaller (NO-GO)
+>
+> - **customer_id_unique** (`data_quality`): 6 beklenmeyen değer (%0.30); örnek: ['C000001', 'C000001', …]
+> - **age_range** (`data_quality`): 10 beklenmeyen değer (%0.50); örnek: [150, 150, 150, …]
+> - **activity_after_signup** (`business_rules`): 11/2000 satır ihlal (%0.55, izin verilen %0.00)
+> - **no_future_dates** (`business_rules`): 3/2000 satır ihlal (%0.15, izin verilen %0.00)
+>
+> ## 🟡 Koşullu ihlaller (KOŞULLU GO)
+>
+> - **income_mostly_present** (`data_quality`): 331 beklenmeyen değer (%16.55)
+> - **contract_type_allowed** (`data_quality`): 20 beklenmeyen değer (%1.00); örnek: ['weekly', …]
+
+</details>
 
 ---
 
-## Oluşturulan proje yapısı
+## 🧭 Nasıl çalışır
+
+Framework iki **bağımsız** hattan oluşur:
+
+```mermaid
+flowchart LR
+    subgraph PRE["🛡️ GATEKEEPER · prod öncesi"]
+        direction TB
+        D[(Veri<br/>parquet)] --> DQ[Veri kalitesi<br/>Great Expectations]
+        D --> BR[İş kuralları<br/>pandas]
+        M[(Model<br/>.pkl)] --> MG[Model kapısı<br/>scikit-learn]
+        DQ & BR & MG --> DE{Karar<br/>motoru}
+        DE --> R[/JSON + MD rapor/]
+    end
+
+    subgraph POST["🔭 WATCHER · prod sonrası"]
+        direction TB
+        L[(Canlı veri)] --> EV[Drift izleme<br/>Evidently]
+        EV --> A[/Alarmlar/]
+    end
+
+    PRE -- "🟢 GO" --> DEPLOY([🚀 Canlıya çıkış]) --> POST
+```
+
+| | 🛡️ Gatekeeper (prod öncesi) | 🔭 Watcher (prod sonrası) |
+|---|---|---|
+| **Soru** | Model ve veri canlıya çıkabilir mi? | Canlıdaki model bozuluyor mu? |
+| **Ne zaman** | CI/CD'de, her model veya veri güncellemesinde | Zamanlanmış görevle (ör. her gün) |
+| **Araçlar** | Great Expectations, pandas, scikit-learn | Evidently AI |
+| **Kurallar** | `configs/gatekeeper_rules.yaml` | `configs/watcher_alerts.yaml` |
+| **Çıktı** | GO / KOŞULLU GO / NO-GO raporu | Drift alarmları |
+| **Durum** | ✅ Hazır | 🚧 İskelet ([yol haritası](#-yol-haritası)) |
+
+### 🚦 Karar mantığı
+
+Her kuralın bir `severity` değeri vardır: `NO-GO` (engelleyici) veya `KOŞULLU GO` (onayla geçilebilir).
+
+```mermaid
+flowchart TD
+    S([Testler bitti]) --> Q1{NO-GO severity'li<br/>başarısız test var mı?}
+    Q1 -- Evet --> NOGO[🔴 NO-GO]
+    Q1 -- Hayır --> Q2{KOŞULLU GO severity'li<br/>başarısız test var mı?}
+    Q2 -- Evet --> CGO[🟡 KOŞULLU GO]
+    Q2 -- Hayır --> GO[🟢 GO]
+
+    style NOGO fill:#450a0a,stroke:#ef4444,color:#fecaca
+    style CGO fill:#422006,stroke:#eab308,color:#fef08a
+    style GO fill:#052e16,stroke:#22c55e,color:#bbf7d0
+```
+
+Ek kurallar:
+
+- **SKIPPED** testler kararı etkilemez, raporda not olarak listelenir.
+- Severity değeri tanımsız olan bir test başarısız olursa güvenli tarafta kalınır ve test `NO-GO` sayılır.
+- Hazırlık aşamasında oluşan hatalar da `NO-GO` sayılır (ör. veri dosyası yoksa).
+
+### 🏗️ Page Object Model katmanları
+
+```mermaid
+flowchart LR
+    Y[📜 YAML kuralı] --> T[🧪 pytest testi<br/>+ severity marker]
+    T --> V[🧩 Validator<br/>GX · Business · Model]
+    V --> L[📚 Kütüphane<br/>GX · pandas · sklearn]
+    V -. ValidationResult .-> H[🪝 conftest hook]
+    H --> E[⚖️ DecisionEngine] --> RP[📄 Rapor]
+```
+
+Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kaydeder ve doğrular. Kütüphane çağrılarının tamamı validator sınıflarının içindedir.
+
+---
+
+## 📂 Oluşturulan proje yapısı
 
 ```
 .
 ├── configs/
-│   ├── gatekeeper_rules.yaml      # TÜM kurallar: GX, iş kuralları, model eşikleri
-│   └── watcher_alerts.yaml        # Drift alarm şablonu (Evidently için)
+│   ├── gatekeeper_rules.yaml      # 📜 TÜM kurallar: GX, iş kuralları, model eşikleri
+│   └── watcher_alerts.yaml        # 🔔 Drift alarm şablonu
 ├── shared/
 │   ├── config_loader.py           # YAML okuma, proje kökü
 │   ├── data_loader.py             # Parquet okuyucu
-│   └── decision_engine.py         # GO / KOŞULLU GO / NO-GO + JSON & MD rapor
+│   └── decision_engine.py         # ⚖️ GO / KOŞULLU GO / NO-GO + JSON & MD rapor
 ├── gatekeeper/
 │   ├── rules.py                   # YAML → pytest parametreleri
-│   ├── validators/                # "Page Object" katmanı: kütüphane çağrıları burada
-│   │   ├── gx_validator.py        # Great Expectations v1.x sarmalayıcı
-│   │   ├── business_validator.py  # Pandas iş kuralları + @register ile özel kurallar
-│   │   ├── model_validator.py     # Model kontrolleri (scikit-learn + PSI)
-│   │   └── result.py              # Ortak ValidationResult
-│   └── tests/                     # Testler sadece validator'ları çağırır
-│       ├── conftest.py            # Fixture'lar + karar motoru hook'ları
+│   ├── validators/                # 🧩 "Page Object" katmanı
+│   │   ├── gx_validator.py        #    Great Expectations v1.x
+│   │   ├── business_validator.py  #    pandas + @register özel kurallar
+│   │   ├── model_validator.py     #    scikit-learn + PSI
+│   │   └── result.py              #    Ortak ValidationResult
+│   └── tests/
+│       ├── conftest.py            # 🪝 Fixture'lar + karar motoru hook'ları
 │       ├── test_01_data_quality.py
 │       ├── test_02_business_rules.py
 │       └── test_03_model_gate.py  # Model yoksa otomatik SKIPPED
 ├── watcher/
-│   ├── monitors/drift_monitor.py  # Evidently entegrasyonu için iskelet
-│   └── run_monitoring.py          # Zamanlanmış görev giriş noktası
+│   ├── monitors/drift_monitor.py  # 🔭 Evidently entegrasyonu için iskelet
+│   └── run_monitoring.py
 ├── data/                          # processed_data.parquet
 ├── models/                        # selected_model.pkl
-├── reports/gatekeeper/            # Karar raporları
+├── reports/gatekeeper/            # 📄 Karar raporları (latest_report.md / .json)
 ├── create_sample_data.py          # Örnek churn verisi (--inject-errors ile hatalı)
-├── train_sample_model.py          # Örnek sklearn modeli → models/selected_model.pkl
+├── train_sample_model.py          # Örnek sklearn modeli
 ├── pytest.ini
 └── requirements.txt
 ```
 
-### Mimari: Page Object Model disiplini
-
-Test dosyaları GX, Pandas veya scikit-learn'ü doğrudan çağırmaz. Her kütüphane bir **validator** sınıfı içinde kapsüllenir. Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kaydeder ve doğrular.
-
-```
-YAML kuralı ──► test (pytest.param + severity marker) ──► Validator ──► GX / Pandas / scikit-learn
-                                                              │
-                                       ValidationResult ◄─────┘
-                                              │
-              conftest hook ──► DecisionEngine ──► reports/gatekeeper/*.json + *.md
-```
-
-Kütüphane sürümü değiştiğinde yalnızca ilgili validator güncellenir. Testler ve kurallar aynı kalır.
-
 ---
 
-## Karar mantığı
+## 🔧 Kendi projenize uyarlayın
 
-Her kuralın bir `severity` değeri vardır:
+<details open>
+<summary><b>1️⃣ Veriyi bağlayın</b></summary>
 
-| Severity | Kural başarısız olursa |
-|---|---|
-| `NO-GO` | Canlıya çıkış **engellenir** |
-| `KOŞULLU GO` | İhlal raporlanır, onayla canlıya çıkılabilir |
+`configs/gatekeeper_rules.yaml` → `dataset.path` alanına Parquet dosyanızın yolunu yazın ve kolon adlarını kendi verinize göre düzenleyin.
 
-Nihai karar şu sırayla verilir:
+</details>
 
-1. En az bir `NO-GO` kuralı başarısız olduysa karar 🔴 **NO-GO** olur.
-2. Yalnızca `KOŞULLU GO` kuralları başarısız olduysa karar 🟡 **KOŞULLU GO** olur.
-3. Başarısız kural yoksa karar 🟢 **GO** olur.
+<details>
+<summary><b>2️⃣ Veri kalitesi kuralı ekleyin (Great Expectations)</b></summary>
 
-Ek kurallar:
-
-- **SKIPPED** testler (örneğin model henüz yoksa) kararı etkilemez, raporda not olarak listelenir.
-- Severity değeri tanımsız olan bir test başarısız olursa güvenli tarafta kalınır ve `NO-GO` sayılır.
-- Test hazırlığı hata verirse (örneğin veri dosyası yoksa) bu `error` olarak kaydedilir ve `NO-GO` sayılır.
-
-> pytest'in çıkış kodu, karar KOŞULLU GO olsa bile başarısız test varsa `1` olur. CI'da nihai karar için `reports/gatekeeper/latest_report.json` → `decision` alanını okuyun.
-
----
-
-## Kendi projenize uyarlama
-
-### 1. Veriyi bağlayın
-`configs/gatekeeper_rules.yaml` → `dataset.path` alanına Parquet dosyanızın yolunu yazın.
-
-### 2. Veri kalitesi kuralı ekleyin (Great Expectations)
 `expectation` alanına [GX expectation](https://greatexpectations.io/expectations/) adını snake_case olarak yazın. `kwargs` doğrudan expectation sınıfına geçirilir.
 
 ```yaml
@@ -182,7 +270,10 @@ data_quality:
     severity: KOŞULLU GO
 ```
 
-### 3. İş kuralı ekleyin (Pandas)
+</details>
+
+<details>
+<summary><b>3️⃣ İş kuralı ekleyin (pandas)</b></summary>
 
 **İfade kuralı.** Yalnızca YAML yeterlidir:
 
@@ -214,7 +305,10 @@ Sonra YAML'dan çağırın:
     severity: KOŞULLU GO
 ```
 
-### 4. Modeli bağlayın
+</details>
+
+<details>
+<summary><b>4️⃣ Modeli bağlayın</b></summary>
 
 Eğitilmiş modelinizi `models/selected_model.pkl` olarak kaydedin. Model, scikit-learn uyumlu olmalıdır (`predict`, sınıflandırma için `predict_proba`). Kategorik dönüşümleri içeren bir `Pipeline` önerilir; `train_sample_model.py` örnek olarak kullanılabilir.
 
@@ -253,10 +347,13 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 
 > ⚠️ `pickle` dosyaları yüklenirken kod çalıştırabilir. Yalnızca güvendiğiniz kaynaktan gelen modelleri kullanın.
 
-### 5. CI'a ekleyin (örnek: GitHub Actions)
+</details>
+
+<details>
+<summary><b>5️⃣ CI'a bağlayın (GitHub Actions)</b></summary>
 
 ```yaml
-- run: pip install "git+https://github.com/<KULLANICI>/aiml-quality-framework.git"
+- run: pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"
 - run: pytest gatekeeper/tests -v
 - uses: actions/upload-artifact@v4
   if: always()
@@ -265,15 +362,52 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
     path: reports/gatekeeper/
 ```
 
+> pytest'in çıkış kodu, karar KOŞULLU GO olsa bile başarısız test varsa `1` olur. CI'da nihai karar için `reports/gatekeeper/latest_report.json` → `decision` alanını okuyun.
+
+</details>
+
 ---
 
-## Yol haritası
+## ⌨️ CLI
 
+| Komut | Açıklama |
+|---|---|
+| `aiml-quality init` | Şablonu bulunulan klasöre kopyalar |
+| `aiml-quality init <klasör>` | Şablonu belirtilen klasöre kopyalar (yoksa oluşturur) |
+| `aiml-quality init --force` | Var olan dosyaların üzerine yazar. Bu seçenek olmadan mevcut dosyalar korunur ve uyarı verilir. |
+| `aiml-quality --version` | Sürümü gösterir |
+
+### 📦 Kurulum seçenekleri
+
+| Komut | Ne kurar |
+|---|---|
+| `pip install "git+https://github.com/hzrylmz/aiml-quality-framework.git"` | Gatekeeper: pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn |
+| `pip install "aiml-quality-framework[watcher] @ git+https://github.com/hzrylmz/aiml-quality-framework.git"` | Yukarıdakilere ek olarak Evidently (Watcher için) |
+
+---
+
+## 🗺️ Yol haritası
+
+- [x] Gatekeeper: veri kalitesi, iş kuralları, model kapısı
+- [x] GO / KOŞULLU GO / NO-GO karar motoru ve JSON + Markdown rapor
+- [x] `aiml-quality init` CLI
 - [ ] Watcher: Evidently AI ile drift raporu ve alarm eşikleri
 - [ ] Watcher: Teams / e-posta bildirimleri
 - [ ] Gatekeeper: Model açıklanabilirlik (SHAP) ve kalibrasyon grafikleri
 - [ ] Regresyon ve çok sınıflı modeller için örnek konfigürasyonlar
 
-## Lisans
+## 🛠️ Geliştirme
 
-MIT
+```bash
+git clone https://github.com/hzrylmz/aiml-quality-framework.git
+cd aiml-quality-framework
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+pytest                      # CLI testleri
+```
+
+Şablonun kendisi `aiml_quality/template/` altındadır. Burada yaptığınız değişiklikler, bir sonraki `aiml-quality init` çalıştırmasında yeni projelere kopyalanır.
+
+## 📄 Lisans
+
+[MIT](LICENSE)

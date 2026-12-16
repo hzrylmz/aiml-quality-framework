@@ -39,6 +39,11 @@ dependencies = [
 watcher = ["evidently>=0.7"]
 dev = ["build>=1.0"]
 
+[project.urls]
+Homepage = "https://github.com/hzrylmz/aiml-quality-framework"
+Repository = "https://github.com/hzrylmz/aiml-quality-framework"
+Issues = "https://github.com/hzrylmz/aiml-quality-framework/issues"
+
 [project.scripts]
 aiml-quality = "aiml_quality.cli:main"
 
