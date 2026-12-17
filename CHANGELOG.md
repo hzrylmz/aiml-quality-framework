@@ -9,6 +9,9 @@
 - **Regression and multiclass examples:** `configs/examples/regression.yaml` and `multiclass.yaml` hold ready `model_gate` blocks; `train_sample_model.py` now follows `task_type` and trains a regressor or a multiclass classifier. The sample data has learnable `monthly_charges` and `contract_type` columns for them.
 - **Multiclass fixes:** `precision`, `recall` and `f1` are macro-averaged (they used to fail), `roc_auc` / `log_loss` use the model's class order. A metric that does not fit `task_type` is rejected with a clear message.
 - `segment_performance` accepts `max_value` for lower-is-better metrics such as `mae`.
+- **Watcher (Evidently AI):** `python -m watcher.run_monitoring` compares production data with the reference data, writes Evidently's HTML drift report and `latest_alerts.json` to `reports/watcher/`, and evaluates `dataset_drift` / `column_drift` alerts from `configs/watcher_alerts.yaml` (`critical` / `warning`, optional per-column `method` and `threshold`). Exit code `1` on a critical alert, `2` if it cannot run. Evidently telemetry is switched off.
+- `create_sample_data.py --live` writes a production batch to `data/live/current_batch.parquet`; `--live --drift` writes a drifted one.
+- The `watcher` extra now also installs `pandas<3`: Evidently 0.7 does not work with pandas 3 yet.
 
 **Upgrading from 0.2.0:** copy `gatekeeper/rules.py`, `gatekeeper/tests/` (`conftest.py` and the three test files), `shared/decision_engine.py` and `shared/html_report.py` from a fresh `aiml-quality init` into your project. `require_data_go` defaults to `true` even if it is missing from your YAML.
 

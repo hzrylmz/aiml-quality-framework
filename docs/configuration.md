@@ -218,6 +218,49 @@ def _min_positive_rate(v, min_rate: float):
     return rate >= min_rate, f"positive rate={rate:.3f}", {"rate": rate}
 ```
 
+## Watcher (drift monitoring)
+
+`configs/watcher_alerts.yaml` drives the Watcher. It needs the watcher extra (`pip install "aiml-quality-framework[watcher]"`, which installs Evidently and `pandas<3`, because Evidently 0.7 does not support pandas 3 yet).
+
+```yaml
+reference_data:
+  path: data/processed_data.parquet       # the data the model was trained on
+current_data:
+  path: data/live/current_batch.parquet   # the latest production data
+ignore_columns: [customer_id, signup_date, last_activity_date]
+report:
+  output_dir: reports/watcher
+
+alerts:
+  - name: dataset_drift
+    type: dataset_drift
+    max_drift_share: 0.3                  # more than 30% of the columns drifted
+    severity: critical
+  - name: target_drift
+    type: column_drift
+    column: churn
+    severity: critical
+  - name: monthly_charges_drift
+    type: column_drift
+    column: monthly_charges
+    method: psi                           # optional: override Evidently's test...
+    threshold: 0.2                        # ...and its threshold for this column
+    severity: warning
+```
+
+**How drift is decided.** Evidently picks a test per column: K-S (numeric) and chi-square (categorical) p-values when the reference has up to 1000 rows, Wasserstein and Jensen-Shannon distances above that. A p-value test drifts when the p-value is at or below the threshold, a distance when it is at or above it. `method` / `threshold` on a `column_drift` alert override this for that column, using any Evidently stat test name (`psi`, `ks`, `wasserstein`, `jensenshannon`, `chisquare`, ...).
+
+| `type` | Fires when | Parameters |
+|---|---|---|
+| `dataset_drift` | The share of drifted columns is above `max_drift_share` | `max_drift_share` |
+| `column_drift` | The column has drifted | `column`, optional `method`, `threshold` |
+
+`severity` is `critical` or `warning`. Alert names must be unique; a wrong type, severity or column stops the run with a clear message.
+
+**Output.** `reports/watcher/latest_drift_report.html` is Evidently's interactive report (self-contained, works offline). `latest_alerts.json` has the `status` (`ok`, `warning` or `critical`), the alerts, and the method, threshold, score and drift flag of every column.
+
+**Exit codes** for schedulers: `0` = no critical alert, `1` = at least one critical alert, `2` = could not run (missing data, a config error or Evidently not installed). Evidently's usage telemetry is switched off (`DO_NOT_TRACK=1`) while the Watcher runs.
+
 ## Running in CI
 
 ```yaml

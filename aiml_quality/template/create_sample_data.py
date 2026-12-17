@@ -7,6 +7,10 @@ Usage:
     python create_sample_data.py                 # clean data  -> expected decision: GO
     python create_sample_data.py --inject-errors # faulty data -> expected decision: NO-GO
     python create_sample_data.py --rows 5000
+
+Production batch for the Watcher (data/live/current_batch.parquet):
+    python create_sample_data.py --live          # same population  -> no drift alerts
+    python create_sample_data.py --live --drift  # older customers, higher charges -> drift alerts
 """
 
 from __future__ import annotations
@@ -17,10 +21,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-OUTPUT = Path(__file__).resolve().parent / "data" / "processed_data.parquet"
+ROOT = Path(__file__).resolve().parent
+OUTPUT = ROOT / "data" / "processed_data.parquet"
+LIVE_OUTPUT = ROOT / "data" / "live" / "current_batch.parquet"
 
 
-def generate(rows: int, seed: int = 42) -> pd.DataFrame:
+def generate(rows: int, seed: int = 42, drift: bool = False) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     today = pd.Timestamp.today().normalize()
 
@@ -29,7 +35,8 @@ def generate(rows: int, seed: int = 42) -> pd.DataFrame:
     last_activity = signup + pd.to_timedelta(days_active, unit="D")
     tenure = np.maximum(np.round(days_active / 30.44), 0).astype(int)
 
-    age = rng.integers(18, 80, rows)
+    # drift: the customer base gets older (and, through the contract, pays more)
+    age = rng.integers(35 if drift else 18, 80, rows)
     income = np.round(rng.normal(45_000, 15_000, rows).clip(8_000, None), 0)
 
     # Older, higher-income customers prefer longer contracts (target of the multiclass example)
@@ -41,7 +48,7 @@ def generate(rows: int, seed: int = 42) -> pd.DataFrame:
     contract = np.array(["monthly", "yearly", "two_year"])[scores.argmax(axis=1)]
 
     # Charges depend on the contract and age (target of the regression example)
-    base = np.select([contract == "monthly", contract == "yearly"], [95.0, 70.0], 50.0)
+    base = np.select([contract == "monthly", contract == "yearly"], [95.0, 70.0], 50.0) + (15.0 if drift else 0.0)
     monthly = np.round((base + 0.5 * (age - 45) + rng.normal(0, 12, rows)).clip(20, 150), 2)
     total = np.round(monthly * np.maximum(tenure, 1) * rng.uniform(1.0, 1.05, rows), 2)
     income[rng.random(rows) < 0.02] = np.nan  # 2% missing income -> the 'mostly: 0.95' rule passes
@@ -95,15 +102,23 @@ def main() -> None:
     parser.add_argument("--rows", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--inject-errors", action="store_true", help="Inject deliberate data errors")
+    parser.add_argument("--live", action="store_true", help="Write a production batch for the Watcher instead")
+    parser.add_argument("--drift", action="store_true", help="With --live: shift the batch so drift alerts fire")
     args = parser.parse_args()
+    if args.drift and not args.live:
+        parser.error("--drift only applies together with --live")
 
-    df = generate(args.rows, args.seed)
+    # A production batch is a new sample (different seed) of the same population, unless --drift
+    df = generate(args.rows, args.seed + 1 if args.live else args.seed, drift=args.drift)
     if args.inject_errors:
         df = inject_errors(df)
 
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(OUTPUT, index=False)
-    print(f"Sample data written: {OUTPUT}  ({len(df)} rows, churn rate {df['churn'].mean() * 100:.1f}%)")
+    output = LIVE_OUTPUT if args.live else OUTPUT
+    output.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(output, index=False)
+    print(f"Sample data written: {output}  ({len(df)} rows, churn rate {df['churn'].mean() * 100:.1f}%)")
+    if args.drift:
+        print("Drifted batch -> expected: Watcher drift alerts")
     if args.inject_errors:
         print("WARNING: deliberate errors injected -> expected decision NO-GO")
 

@@ -118,6 +118,17 @@ HTML  : reports/gatekeeper/latest_report.html
 | `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. All 23 tests run, including the model checks. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught; the model tests are `SKIPPED` because the data already failed. |
 
+### 🔭 Try the Watcher
+
+After going live, the Watcher compares production data with the training data. It needs the watcher extra: `pip install "aiml-quality-framework[watcher]"`.
+
+| Command | Result |
+|---|---|
+| `python create_sample_data.py --live` → `python -m watcher.run_monitoring` | 🟢 **OK**, exit code `0`. A new batch from the same population does not drift. |
+| `python create_sample_data.py --live --drift` → `python -m watcher.run_monitoring` | 🔴 **CRITICAL**, exit code `1`. Older customers paying more: `age`, `monthly_charges` and more have drifted. |
+
+Evidently's drift report is written to `reports/watcher/latest_drift_report.html`, the alerts to `latest_alerts.json`. Run it on a schedule (cron, Airflow, Azure ML, GitHub Actions); exit code `1` means a critical alert.
+
 ### 📊 The HTML report
 
 Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, recent runs, what needs attention, and every check with filters, search and expandable details. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
@@ -184,7 +195,7 @@ flowchart LR
 | **Tools** | Great Expectations, pandas, scikit-learn | Evidently AI |
 | **Rules** | `configs/gatekeeper_rules.yaml` | `configs/watcher_alerts.yaml` |
 | **Output** | GO / CONDITIONAL GO / NO-GO report | Drift alerts |
-| **Status** | ✅ Ready | 🚧 Skeleton ([roadmap](#%EF%B8%8F-roadmap)) |
+| **Status** | ✅ Ready | ✅ Ready (notifications on the [roadmap](#%EF%B8%8F-roadmap)) |
 
 ### 🚦 Decision logic
 
@@ -252,12 +263,13 @@ Tests do only three things: pass the rule to a validator, record the result and 
 │       ├── test_02_business_rules.py
 │       └── test_03_model_gate.py  # Auto-SKIPPED until a model exists
 ├── watcher/
-│   ├── monitors/drift_monitor.py  # 🔭 Skeleton for the Evidently integration
+│   ├── monitors/drift_monitor.py  # 🔭 Evidently drift report + alerts
 │   └── run_monitoring.py
 ├── data/                          # processed_data.parquet
 ├── models/                        # selected_model.pkl
 ├── reports/gatekeeper/            # 📄 latest_report.html / .json (overwritten each run)
-├── create_sample_data.py          # Sample churn data (faulty with --inject-errors)
+├── reports/watcher/               # 📄 latest_drift_report.html / latest_alerts.json
+├── create_sample_data.py          # Sample churn data (--inject-errors, --live, --live --drift)
 ├── train_sample_model.py          # Sample sklearn model
 ├── pytest.ini
 └── requirements.txt
@@ -301,7 +313,7 @@ data_quality:
 | Command | Installs |
 |---|---|
 | `pip install aiml-quality-framework` | Gatekeeper: pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn |
-| `pip install "aiml-quality-framework[watcher]"` | All of the above plus Evidently (for the Watcher) |
+| `pip install "aiml-quality-framework[watcher]"` | All of the above plus Evidently (for the Watcher). Evidently 0.7 does not support pandas 3 yet, so this also installs `pandas<3`. |
 
 ---
 
@@ -312,10 +324,10 @@ data_quality:
 - [x] Self-contained HTML report with filters and run history
 - [x] `aiml-quality init` CLI
 - [x] English and Turkish reports
-- [ ] Watcher: drift reports and alert thresholds with Evidently AI
+- [x] Watcher: drift reports and alert thresholds with Evidently AI
 - [ ] Watcher: Teams / email notifications
 - [ ] Gatekeeper: model explainability (SHAP) and calibration plots
-- [ ] Example configurations for regression and multiclass models
+- [x] Example configurations for regression and multiclass models
 
 ## 🛠️ Development
 

@@ -61,8 +61,6 @@ jobs:
           grep -q 'data_quality/business_rules has NO-GO failures' reports/gatekeeper/latest_report.json
           test ! -e reports/gatekeeper/partial_report.json   # removed by the full run
 
-          python -m watcher.run_monitoring
-
       - name: Regression and multiclass examples
         working-directory: ${{ runner.temp }}/demo
         run: |
@@ -74,9 +72,29 @@ jobs:
             grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
           done
 
+      # Last: the watcher extra pins pandas<3 (Evidently 0.7), the Gatekeeper steps above use the latest pandas
+      - name: Install the watcher extra
+        run: pip install ".[watcher]"
+
+      - name: Watcher tests
+        run: pytest tests/test_watcher.py -v
+
+      - name: Watcher end-to-end (no drift -> exit 0, drifted batch -> exit 1)
+        working-directory: ${{ runner.temp }}/demo
+        run: |
+          python create_sample_data.py
+          python create_sample_data.py --live
+          python -m watcher.run_monitoring
+          grep -q '"status": "ok"' reports/watcher/latest_alerts.json
+
+          python create_sample_data.py --live --drift
+          if python -m watcher.run_monitoring; then echo "Drifted batch should raise a critical alert"; exit 1; fi
+          grep -q '"status": "critical"' reports/watcher/latest_alerts.json
+          test -s reports/watcher/latest_drift_report.html
+
       - name: Upload sample report
         if: always() && matrix.python-version == '3.12'
         uses: actions/upload-artifact@v4
         with:
-          name: gatekeeper-report
-          path: ${{ runner.temp }}/demo/reports/gatekeeper/
+          name: reports
+          path: ${{ runner.temp }}/demo/reports/

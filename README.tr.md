@@ -120,6 +120,17 @@ HTML  : reports/gatekeeper/latest_report.html
 | `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. 23 testin tamamı, model kontrolleri dahil, aktif olarak çalışır. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır; veri zaten kapıdan geçemediği için model testleri `SKIPPED` olur. |
 
+### 🔭 Watcher'ı deneyin
+
+Canlıya çıktıktan sonra Watcher, canlı veriyi eğitim verisiyle karşılaştırır. Watcher ekstrası gerekir: `pip install "aiml-quality-framework[watcher]"`.
+
+| Komut | Sonuç |
+|---|---|
+| `python create_sample_data.py --live` → `python -m watcher.run_monitoring` | 🟢 **OK**, çıkış kodu `0`. Aynı kitleden gelen yeni veride drift yoktur. |
+| `python create_sample_data.py --live --drift` → `python -m watcher.run_monitoring` | 🔴 **CRITICAL**, çıkış kodu `1`. Müşteriler yaşlanmış ve daha çok ödüyor: `age`, `monthly_charges` gibi kolonlarda drift yakalanır. |
+
+Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar `latest_alerts.json` dosyasına yazılır. Zamanlanmış bir iş olarak çalıştırın (cron, Airflow, Azure ML, GitHub Actions); çıkış kodu `1` kritik alarm demektir.
+
 ### 📊 HTML rapor
 
 `reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, son çalıştırmalar, ilgilenilmesi gerekenler ve filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
@@ -186,7 +197,7 @@ flowchart LR
 | **Araçlar** | Great Expectations, pandas, scikit-learn | Evidently AI |
 | **Kurallar** | `configs/gatekeeper_rules.yaml` | `configs/watcher_alerts.yaml` |
 | **Çıktı** | GO / KOŞULLU GO / NO-GO raporu | Drift alarmları |
-| **Durum** | ✅ Hazır | 🚧 İskelet ([yol haritası](#-yol-haritası)) |
+| **Durum** | ✅ Hazır | ✅ Hazır (bildirimler [yol haritasında](#-yol-haritası)) |
 
 ### 🚦 Karar mantığı
 
@@ -254,12 +265,13 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 │       ├── test_02_business_rules.py
 │       └── test_03_model_gate.py  # Model yoksa otomatik SKIPPED
 ├── watcher/
-│   ├── monitors/drift_monitor.py  # 🔭 Evidently entegrasyonu için iskelet
+│   ├── monitors/drift_monitor.py  # 🔭 Evidently drift raporu + alarmlar
 │   └── run_monitoring.py
 ├── data/                          # processed_data.parquet
 ├── models/                        # selected_model.pkl
 ├── reports/gatekeeper/            # 📄 latest_report.html / .json (her çalıştırmada üzerine yazılır)
-├── create_sample_data.py          # Örnek churn verisi (--inject-errors ile hatalı)
+├── reports/watcher/               # 📄 latest_drift_report.html / latest_alerts.json
+├── create_sample_data.py          # Örnek churn verisi (--inject-errors, --live, --live --drift)
 ├── train_sample_model.py          # Örnek sklearn modeli
 ├── pytest.ini
 └── requirements.txt
@@ -403,7 +415,7 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 | Komut | Ne kurar |
 |---|---|
 | `pip install aiml-quality-framework` | Gatekeeper: pytest, pandas, numpy, pyarrow, pyyaml, great_expectations, scikit-learn |
-| `pip install "aiml-quality-framework[watcher]"` | Yukarıdakilere ek olarak Evidently (Watcher için) |
+| `pip install "aiml-quality-framework[watcher]"` | Yukarıdakilere ek olarak Evidently (Watcher için). Evidently 0.7 henüz pandas 3'ü desteklemediği için `pandas<3` de kurulur. |
 
 ---
 
@@ -413,10 +425,10 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 - [x] GO / KOŞULLU GO / NO-GO karar motoru
 - [x] Filtreli ve çalıştırma geçmişli bağımsız HTML rapor
 - [x] `aiml-quality init` CLI
-- [ ] Watcher: Evidently AI ile drift raporu ve alarm eşikleri
+- [x] Watcher: Evidently AI ile drift raporu ve alarm eşikleri
 - [ ] Watcher: Teams / e-posta bildirimleri
 - [ ] Gatekeeper: Model açıklanabilirlik (SHAP) ve kalibrasyon grafikleri
-- [ ] Regresyon ve çok sınıflı modeller için örnek konfigürasyonlar
+- [x] Regresyon ve çok sınıflı modeller için örnek konfigürasyonlar
 
 ## 🛠️ Geliştirme
 

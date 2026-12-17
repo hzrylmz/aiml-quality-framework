@@ -37,7 +37,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # Post-production monitoring (Watcher): pip install "aiml-quality-framework[watcher]"
-watcher = ["evidently>=0.7"]
+# Evidently 0.7 does not work with pandas 3 yet; relax the pin once it does.
+watcher = ["evidently>=0.7", "pandas<3"]
 dev = ["build>=1.0"]
 
 [project.urls]
