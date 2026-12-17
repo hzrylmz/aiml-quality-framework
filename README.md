@@ -131,7 +131,7 @@ Evidently's drift report is written to `reports/watcher/latest_drift_report.html
 
 ### 📊 The HTML report
 
-Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, recent runs, what needs attention, and every check with filters, search and expandable details. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
+Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, recent runs, what needs attention, the model's calibration chart, and every check with filters, search and expandable details. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML decision report preview" width="85%">

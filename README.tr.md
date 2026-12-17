@@ -133,7 +133,7 @@ Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar 
 
 ### 📊 HTML rapor
 
-`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, son çalıştırmalar, ilgilenilmesi gerekenler ve filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
+`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, son çalıştırmalar, ilgilenilmesi gerekenler, modelin kalibrasyon grafiği ve filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML karar raporu önizlemesi" width="85%">
