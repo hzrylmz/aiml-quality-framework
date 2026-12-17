@@ -13,6 +13,7 @@
 - **Watcher (Evidently AI):** `python -m watcher.run_monitoring` compares production data with the reference data, writes Evidently's HTML drift report and `latest_alerts.json` to `reports/watcher/`, and evaluates `dataset_drift` / `column_drift` alerts from `configs/watcher_alerts.yaml` (`critical` / `warning`, optional per-column `method` and `threshold`). Exit code `1` on a critical alert, `2` if it cannot run. Evidently telemetry is switched off.
 - `create_sample_data.py --live` writes a production batch to `data/live/current_batch.parquet`; `--live --drift` writes a drifted one.
 - The `watcher` extra now also installs `pandas<3`: Evidently 0.7 does not work with pandas 3 yet.
+- The README of generated projects now describes the Watcher and the regression / multiclass examples.
 
 **Upgrading from 0.2.0:** copy `gatekeeper/rules.py`, `gatekeeper/tests/` (`conftest.py` and the three test files), `shared/decision_engine.py` and `shared/html_report.py` from a fresh `aiml-quality init` into your project. `require_data_go` defaults to `true` even if it is missing from your YAML.
 

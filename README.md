@@ -249,7 +249,7 @@ Tests do only three things: pass the rule to a validator, record the result and 
 .
 ├── configs/
 │   ├── gatekeeper_rules.yaml      # 📜 ALL rules: GX, business rules, model thresholds
-│   ├── watcher_alerts.yaml        # 🔔 Drift alert template
+│   ├── watcher_alerts.yaml        # 🔔 Drift alert rules
 │   └── examples/                  # model_gate for regression / multiclass models
 ├── shared/
 │   ├── config_loader.py           # YAML loading, project root
@@ -271,7 +271,7 @@ Tests do only three things: pass the rule to a validator, record the result and 
 ├── watcher/
 │   ├── monitors/drift_monitor.py  # 🔭 Evidently drift report + alerts
 │   └── run_monitoring.py
-├── data/                          # processed_data.parquet
+├── data/                          # processed_data.parquet, live/current_batch.parquet
 ├── models/                        # selected_model.pkl
 ├── reports/gatekeeper/            # 📄 latest_report.html / .json (overwritten each run)
 ├── reports/watcher/               # 📄 latest_drift_report.html / latest_alerts.json
@@ -332,7 +332,8 @@ data_quality:
 - [x] English and Turkish reports
 - [x] Watcher: drift reports and alert thresholds with Evidently AI
 - [ ] Watcher: Teams / email notifications
-- [ ] Gatekeeper: model explainability (SHAP) and calibration plots
+- [x] Gatekeeper: calibration check and chart
+- [ ] Gatekeeper: model explainability (feature importance / SHAP)
 - [x] Example configurations for regression and multiclass models
 
 ## 🛠️ Development
@@ -342,7 +343,7 @@ git clone https://github.com/hzrylmz/aiml-quality-framework.git
 cd aiml-quality-framework
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
-pytest                      # CLI tests
+pytest                      # unit tests; the Watcher end-to-end test also needs: pip install -e ".[watcher]"
 ```
 
 The template itself lives in `aiml_quality/template/`. Changes made there are copied into new projects by the next `aiml-quality init`.

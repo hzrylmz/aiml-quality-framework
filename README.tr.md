@@ -251,7 +251,7 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 .
 ├── configs/
 │   ├── gatekeeper_rules.yaml      # 📜 TÜM kurallar: GX, iş kuralları, model eşikleri
-│   ├── watcher_alerts.yaml        # 🔔 Drift alarm şablonu
+│   ├── watcher_alerts.yaml        # 🔔 Drift alarm kuralları
 │   └── examples/                  # regresyon / çok sınıflı modeller için model_gate
 ├── shared/
 │   ├── config_loader.py           # YAML okuma, proje kökü
@@ -273,7 +273,7 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 ├── watcher/
 │   ├── monitors/drift_monitor.py  # 🔭 Evidently drift raporu + alarmlar
 │   └── run_monitoring.py
-├── data/                          # processed_data.parquet
+├── data/                          # processed_data.parquet, live/current_batch.parquet
 ├── models/                        # selected_model.pkl
 ├── reports/gatekeeper/            # 📄 latest_report.html / .json (her çalıştırmada üzerine yazılır)
 ├── reports/watcher/               # 📄 latest_drift_report.html / latest_alerts.json
@@ -432,9 +432,11 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 - [x] GO / KOŞULLU GO / NO-GO karar motoru
 - [x] Filtreli ve çalıştırma geçmişli bağımsız HTML rapor
 - [x] `aiml-quality init` CLI
+- [x] İngilizce ve Türkçe raporlar
 - [x] Watcher: Evidently AI ile drift raporu ve alarm eşikleri
 - [ ] Watcher: Teams / e-posta bildirimleri
-- [ ] Gatekeeper: Model açıklanabilirlik (SHAP) ve kalibrasyon grafikleri
+- [x] Gatekeeper: Kalibrasyon kontrolü ve grafiği
+- [ ] Gatekeeper: Model açıklanabilirlik (özellik önemi / SHAP)
 - [x] Regresyon ve çok sınıflı modeller için örnek konfigürasyonlar
 
 ## 🛠️ Geliştirme
@@ -444,7 +446,7 @@ git clone https://github.com/hzrylmz/aiml-quality-framework.git
 cd aiml-quality-framework
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
-pytest                      # CLI testleri
+pytest                      # birim testleri; Watcher uçtan uca testi için ayrıca: pip install -e ".[watcher]"
 ```
 
 Şablonun kendisi `aiml_quality/template/` altındadır. Burada yaptığınız değişiklikler, bir sonraki `aiml-quality init` çalıştırmasında yeni projelere kopyalanır.
