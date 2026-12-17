@@ -1,0 +1,54 @@
+# =====================================================================
+# EXAMPLE: multiclass model gate  (predicts contract_type)
+# ---------------------------------------------------------------------
+# To try it: replace the model_gate section of configs/gatekeeper_rules.yaml
+# with the block below, then run:
+#   python train_sample_model.py && pytest gatekeeper/tests
+#
+# Metrics: accuracy, balanced_accuracy, f1_macro, precision / recall / f1
+# (macro-averaged), roc_auc (one-vs-rest), log_loss. brier is binary only,
+# and so is the 'leakage' check.
+# =====================================================================
+
+model_gate:
+  model_path: models/selected_model.pkl
+  require_data_go: true
+  label: contract_type
+  task_type: multiclass
+  cat_features: []
+  # monthly_charges / total_charges are set by the contract and churn is an outcome of it:
+  # they would leak the target, so they are dropped together with ids and dates
+  drop_columns: [customer_id, signup_date, last_activity_date, monthly_charges, total_charges, churn]
+  train_path: null
+  test_path: null
+  test_size: 0.3
+  random_state: 42
+
+  checks:
+    - name: test_performance_threshold
+      type: performance
+      params:
+        min: { accuracy: 0.60, roc_auc: 0.70 }
+      severity: NO-GO
+
+    - name: minority_classes
+      # balanced_accuracy and f1_macro drop when small classes (two_year) are ignored
+      type: performance
+      params:
+        min: { balanced_accuracy: 0.45, f1_macro: 0.45 }
+      severity: CONDITIONAL GO
+
+    - name: overfitting_gap
+      type: train_test_gap
+      params: { metrics: [accuracy, roc_auc], max_relative_degradation: 0.15 }
+      severity: CONDITIONAL GO
+
+    - name: feature_drift_train_test
+      type: feature_drift
+      params: { max_psi: 0.2 }
+      severity: CONDITIONAL GO
+
+    - name: label_drift_train_test
+      type: label_drift
+      params: { max_psi: 0.1 }
+      severity: CONDITIONAL GO

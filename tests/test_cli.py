@@ -12,6 +12,8 @@ EXPECTED = [
     ".gitignore",
     "configs/gatekeeper_rules.yaml",
     "configs/watcher_alerts.yaml",
+    "configs/examples/regression.yaml",
+    "configs/examples/multiclass.yaml",
     "shared/decision_engine.py",
     "shared/data_loader.py",
     "gatekeeper/validators/gx_validator.py",

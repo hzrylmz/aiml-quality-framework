@@ -66,7 +66,7 @@ Great Expectations v1.x ile şema, null, benzersizlik ve aralık kontrolleri yap
 <td valign="top">
 
 ### 🤖 Model kapısı
-Performans eşikleri, overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir. Model yoksa bu testler otomatik atlanır.
+Performans eşikleri, overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir; ikili, çok sınıflı ve regresyon modelleri desteklenir. Model yoksa bu testler otomatik atlanır.
 
 </td>
 <td valign="top">
@@ -234,7 +234,8 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 .
 ├── configs/
 │   ├── gatekeeper_rules.yaml      # 📜 TÜM kurallar: GX, iş kuralları, model eşikleri
-│   └── watcher_alerts.yaml        # 🔔 Drift alarm şablonu
+│   ├── watcher_alerts.yaml        # 🔔 Drift alarm şablonu
+│   └── examples/                  # regresyon / çok sınıflı modeller için model_gate
 ├── shared/
 │   ├── config_loader.py           # YAML okuma, proje kökü
 │   ├── data_loader.py             # Parquet okuyucu
@@ -344,7 +345,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `train_test_gap` | Overfitting: train'den test'e göreli düşüş | `metrics: [roc_auc]`, `max_relative_degradation: 0.15` |
 | `feature_drift` | Train ile test arasında özellik dağılımı farkı (PSI) | `max_psi: 0.2` |
 | `label_drift` | Hedef dağılımı farkı (PSI) | `max_psi: 0.1` |
-| `segment_performance` | Her kategori segmentinde minimum başarı | `metric: roc_auc`, `min_value: 0.6`, `columns: [region]` |
+| `segment_performance` | Her kategori segmentinde başarı sınırı | `metric: roc_auc`, `min_value: 0.6` veya `metric: mae`, `max_value: 15`, `columns: [region]` |
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
 
 Desteklenen metrikler: `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier`, `r2`, `mae`, `rmse`, `mape`.
@@ -358,6 +359,8 @@ model_gate:
         min: { accuracy: 0.75, roc_auc: 0.80 }
       severity: NO-GO
 ```
+
+**Regresyon ve çok sınıflı modeller.** `task_type` alanını `regression` veya `multiclass` yapın. Hazır örnekler `configs/examples/` klasöründedir: `regression.yaml` (`monthly_charges` tahmini) ve `multiclass.yaml` (`contract_type` tahmini). Denemek için `gatekeeper_rules.yaml` içindeki `model_gate` bölümünü örnekteki blokla değiştirin, ardından `python train_sample_model.py` ve `pytest gatekeeper/tests` çalıştırın. Çok sınıflıda `precision`, `recall` ve `f1` makro ortalamayla, `roc_auc` one-vs-rest olarak hesaplanır. Modele uymayan bir metrik (ör. regresyonda `roc_auc`) anlaşılır bir hatayla reddedilir. `leakage` kontrolü yalnızca ikili sınıflandırmada çalışır.
 
 Train ve test verisi ayrı dosyalardaysa `model_gate.train_path` ve `model_gate.test_path` alanlarını doldurun. Boş bırakılırsa veri `test_size` ve `random_state` değerlerine göre bölünür.
 

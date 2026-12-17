@@ -66,7 +66,7 @@ Schema, null, uniqueness and range checks with Great Expectations v1.x. No persi
 <td valign="top">
 
 ### 🤖 Model gate
-Performance thresholds, overfitting, PSI drift, segment performance and data leakage. Skipped automatically until a model exists.
+Performance thresholds, overfitting, PSI drift, segment performance and data leakage, for binary, multiclass and regression models. Skipped automatically until a model exists.
 
 </td>
 <td valign="top">
@@ -232,7 +232,8 @@ Tests do only three things: pass the rule to a validator, record the result and 
 .
 ├── configs/
 │   ├── gatekeeper_rules.yaml      # 📜 ALL rules: GX, business rules, model thresholds
-│   └── watcher_alerts.yaml        # 🔔 Drift alert template
+│   ├── watcher_alerts.yaml        # 🔔 Drift alert template
+│   └── examples/                  # model_gate for regression / multiclass models
 ├── shared/
 │   ├── config_loader.py           # YAML loading, project root
 │   ├── data_loader.py             # Parquet reader
@@ -269,7 +270,7 @@ Tests do only three things: pass the rule to a validator, record the result and 
 1. **Connect your data:** set `dataset.path` in `configs/gatekeeper_rules.yaml` and adjust the column names.
 2. **Add data quality rules:** any [Great Expectations expectation](https://greatexpectations.io/expectations/), written in snake_case in YAML.
 3. **Add business rules:** pandas expressions in YAML, or a Python function registered with `@BusinessValidator.register`.
-4. **Connect your model:** save a scikit-learn compatible model as `models/selected_model.pkl`; the model tests activate automatically.
+4. **Connect your model:** save a scikit-learn compatible model as `models/selected_model.pkl`; the model tests activate automatically. For a regression or multiclass model, start from `configs/examples/`.
 5. **Plug it into CI:** run `pytest gatekeeper/tests` and read the `decision` field from `reports/gatekeeper/latest_report.json`.
 
 A quick example. Adding this rule to YAML is all it takes, no code needed:

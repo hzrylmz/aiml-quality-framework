@@ -3,12 +3,15 @@
 Activates when models/selected_model.pkl exists. The model must be
 scikit-learn compatible: predict(); predict_proba() for roc_auc in classification.
 
+task_type: binary | multiclass | regression. For multiclass, precision / recall / f1
+are macro-averaged and roc_auc is one-vs-rest.
+
 Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     performance          Metric thresholds on the test set (min / max)
     train_test_gap       Metric degradation from train to test (overfitting)
     feature_drift        Feature distribution shift between train and test (PSI)
     label_drift          Target distribution shift (PSI)
-    segment_performance  Minimum performance per categorical segment
+    segment_performance  Performance bound (min_value / max_value) per categorical segment
     leakage              A single column predicting the target suspiciously well (data leakage)
 
 To add a check type: write a function and register it with @ModelValidator.register("type_name").
@@ -35,9 +38,9 @@ from shared.data_loader import DataLoader
 METRICS: dict[str, tuple[Callable, bool, bool]] = {
     "accuracy": (skm.accuracy_score, False, True),
     "balanced_accuracy": (skm.balanced_accuracy_score, False, True),
-    "precision": (lambda y, p: skm.precision_score(y, p, average="binary", zero_division=0), False, True),
-    "recall": (lambda y, p: skm.recall_score(y, p, average="binary", zero_division=0), False, True),
-    "f1": (lambda y, p: skm.f1_score(y, p, average="binary", zero_division=0), False, True),
+    "precision": (skm.precision_score, False, True),
+    "recall": (skm.recall_score, False, True),
+    "f1": (skm.f1_score, False, True),
     "f1_macro": (lambda y, p: skm.f1_score(y, p, average="macro", zero_division=0), False, True),
     "roc_auc": (skm.roc_auc_score, True, True),
     "log_loss": (skm.log_loss, True, False),
@@ -46,6 +49,14 @@ METRICS: dict[str, tuple[Callable, bool, bool]] = {
     "mae": (skm.mean_absolute_error, False, False),
     "rmse": (lambda y, p: float(np.sqrt(skm.mean_squared_error(y, p))), False, False),
     "mape": (skm.mean_absolute_percentage_error, False, False),
+}
+
+
+AVERAGED = {"precision", "recall", "f1"}       # binary average, macro for multiclass
+TASK_METRICS = {
+    "regression": {"r2", "mae", "rmse", "mape"},
+    "binary": set(METRICS) - {"r2", "mae", "rmse", "mape"},
+    "multiclass": set(METRICS) - {"r2", "mae", "rmse", "mape", "brier"},
 }
 
 
@@ -144,12 +155,23 @@ class ModelValidator:
     def score(self, metric: str, y, pred, proba) -> float:
         if metric not in METRICS:
             raise ValueError(f"Unknown metric: {metric!r}. Supported: {sorted(METRICS)}")
+        allowed = TASK_METRICS.get(self.task_type)
+        if allowed is None:
+            raise ValueError(f"Unknown task_type: {self.task_type!r} (binary | multiclass | regression)")
+        if metric not in allowed:
+            raise ValueError(f"Metric {metric!r} does not apply to task_type {self.task_type!r}. Use: {sorted(allowed)}")
         fn, needs_proba, _ = METRICS[metric]
+        if metric in AVERAGED:
+            average = "macro" if self.task_type == "multiclass" else "binary"
+            return float(fn(y, pred, average=average, zero_division=0))
         if needs_proba:
             if proba is None:
                 raise ValueError(f"'{metric}' requires the model to implement predict_proba()")
-            if metric == "roc_auc" and self.task_type == "multiclass":
-                return float(skm.roc_auc_score(y, proba, multi_class="ovr"))
+            if self.task_type == "multiclass":
+                labels = getattr(self.model, "classes_", None)
+                if metric == "roc_auc":
+                    return float(skm.roc_auc_score(y, proba, multi_class="ovr", labels=labels))
+                return float(fn(y, proba, labels=labels))
             return float(fn(y, proba))
         return float(fn(y, pred))
 
@@ -233,8 +255,16 @@ def _label_drift(v: ModelValidator, max_psi: float = 0.1):
 
 @ModelValidator.register("segment_performance")
 def _segment_performance(
-    v: ModelValidator, metric: str, min_value: float, columns: list[str] | None = None, min_segment_size: int = 30
+    v: ModelValidator,
+    metric: str,
+    min_value: float | None = None,
+    max_value: float | None = None,
+    columns: list[str] | None = None,
+    min_segment_size: int = 30,
 ):
+    """Every segment must reach min_value (e.g. roc_auc, r2) and / or stay under max_value (e.g. mae)."""
+    if min_value is None and max_value is None:
+        raise ValueError("segment_performance needs min_value and / or max_value")
     test = v.splits()[1]
     p = v.predictions("test")
     failures, details = [], {}
@@ -245,10 +275,13 @@ def _segment_performance(
             proba = p["proba"][idx] if p["proba"] is not None else None
             value = round(v.score(metric, p["y"][idx], p["pred"][idx], proba), 4)
             details[f"{col}={segment}"] = {"n": int(len(idx)), metric: value}
-            if value < min_value:
+            if (min_value is not None and value < min_value) or (max_value is not None and value > max_value):
                 failures.append(f"{col}={segment}: {metric}={value} (n={len(idx)})")
-    message = "; ".join(failures) if failures else f"All {len(details)} segments have {metric} >= {min_value}"
-    return not failures, message, {"segments": details, "min_value": min_value}
+    bounds = " and ".join(b for b in (
+        f">= {min_value}" if min_value is not None else "", f"<= {max_value}" if max_value is not None else ""
+    ) if b)
+    message = "; ".join(failures) if failures else f"All {len(details)} segments have {metric} {bounds}"
+    return not failures, message, {"segments": details, "min_value": min_value, "max_value": max_value}
 
 
 @ModelValidator.register("leakage")

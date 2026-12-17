@@ -1,0 +1,58 @@
+# =====================================================================
+# EXAMPLE: regression model gate  (predicts monthly_charges)
+# ---------------------------------------------------------------------
+# To try it: replace the model_gate section of configs/gatekeeper_rules.yaml
+# with the block below, then run:
+#   python train_sample_model.py && pytest gatekeeper/tests
+#
+# Metrics: r2 (higher is better), mae, rmse, mape (lower is better)
+# The 'leakage' check only applies to binary classification.
+# =====================================================================
+
+model_gate:
+  model_path: models/selected_model.pkl
+  require_data_go: true
+  label: monthly_charges
+  task_type: regression
+  cat_features: [contract_type]
+  # total_charges is monthly_charges x tenure and churn is an outcome of the price:
+  # both would leak the target, so they are dropped together with ids and dates
+  drop_columns: [customer_id, signup_date, last_activity_date, total_charges, churn]
+  train_path: null
+  test_path: null
+  test_size: 0.3
+  random_state: 42
+
+  checks:
+    - name: test_performance_threshold
+      type: performance
+      params:
+        min: { r2: 0.50 }
+        max: { mae: 12.0 }
+      severity: NO-GO
+
+    - name: error_budget
+      type: performance
+      params:
+        max: { rmse: 15.0, mape: 0.20 }
+      severity: CONDITIONAL GO
+
+    - name: overfitting_gap
+      type: train_test_gap
+      params: { metrics: [r2, mae], max_relative_degradation: 0.15 }
+      severity: CONDITIONAL GO
+
+    - name: feature_drift_train_test
+      type: feature_drift
+      params: { max_psi: 0.2 }
+      severity: CONDITIONAL GO
+
+    - name: label_drift_train_test
+      type: label_drift
+      params: { max_psi: 0.1 }
+      severity: CONDITIONAL GO
+
+    - name: segment_error
+      type: segment_performance
+      params: { metric: mae, max_value: 15.0, columns: [contract_type], min_segment_size: 30 }
+      severity: CONDITIONAL GO

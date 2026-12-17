@@ -1,5 +1,8 @@
 """Generates a sample data/processed_data.parquet (customer churn scenario).
 
+The default model predicts churn (binary). The same data also serves the
+examples in configs/examples/: monthly_charges (regression) and contract_type (multiclass).
+
 Usage:
     python create_sample_data.py                 # clean data  -> expected decision: GO
     python create_sample_data.py --inject-errors # faulty data -> expected decision: NO-GO
@@ -26,11 +29,21 @@ def generate(rows: int, seed: int = 42) -> pd.DataFrame:
     last_activity = signup + pd.to_timedelta(days_active, unit="D")
     tenure = np.maximum(np.round(days_active / 30.44), 0).astype(int)
 
-    contract = rng.choice(["monthly", "yearly", "two_year"], rows, p=[0.55, 0.3, 0.15])
-    monthly = np.round(rng.uniform(20, 150, rows), 2)
-    total = np.round(monthly * np.maximum(tenure, 1) * rng.uniform(1.0, 1.05, rows), 2)
     age = rng.integers(18, 80, rows)
     income = np.round(rng.normal(45_000, 15_000, rows).clip(8_000, None), 0)
+
+    # Older, higher-income customers prefer longer contracts (target of the multiclass example)
+    scores = np.column_stack([
+        np.zeros(rows),                                                    # monthly
+        -1.0 + 0.08 * (age - 45) + 0.00004 * (income - 45_000),           # yearly
+        -2.6 + 0.15 * (age - 45) + 0.00008 * (income - 45_000),           # two_year
+    ]) + rng.gumbel(size=(rows, 3))
+    contract = np.array(["monthly", "yearly", "two_year"])[scores.argmax(axis=1)]
+
+    # Charges depend on the contract and age (target of the regression example)
+    base = np.select([contract == "monthly", contract == "yearly"], [95.0, 70.0], 50.0)
+    monthly = np.round((base + 0.5 * (age - 45) + rng.normal(0, 12, rows)).clip(20, 150), 2)
+    total = np.round(monthly * np.maximum(tenure, 1) * rng.uniform(1.0, 1.05, rows), 2)
     income[rng.random(rows) < 0.02] = np.nan  # 2% missing income -> the 'mostly: 0.95' rule passes
 
     # Churn probability: monthly contracts, short tenure and high charges increase the risk

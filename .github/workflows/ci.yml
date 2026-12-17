@@ -63,6 +63,17 @@ jobs:
 
           python -m watcher.run_monitoring
 
+      - name: Regression and multiclass examples
+        working-directory: ${{ runner.temp }}/demo
+        run: |
+          python create_sample_data.py
+          for example in regression multiclass; do
+            python -c "import sys, yaml; p = 'configs/gatekeeper_rules.yaml'; r = yaml.safe_load(open(p)); r['model_gate'] = yaml.safe_load(open(sys.argv[1]))['model_gate']; yaml.safe_dump(r, open(p, 'w'), sort_keys=False)" configs/examples/$example.yaml
+            python train_sample_model.py
+            pytest gatekeeper/tests -q
+            grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
+          done
+
       - name: Upload sample report
         if: always() && matrix.python-version == '3.12'
         uses: actions/upload-artifact@v4

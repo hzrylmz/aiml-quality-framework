@@ -167,10 +167,18 @@ model_gate:
 | `train_test_gap` | Overfitting: relative degradation from train to test | `metrics: [...]`, `max_relative_degradation` |
 | `feature_drift` | Feature distribution shift between train and test (PSI) | `max_psi`, `columns`, `bins` |
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
-| `segment_performance` | Minimum performance in every categorical segment | `metric`, `min_value`, `columns`, `min_segment_size` |
-| `leakage` | A single column that predicts the target suspiciously well | `max_single_feature_auc` |
+| `segment_performance` | Performance bound in every categorical segment | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
+| `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
 
-**Metrics:** `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier`, `r2`, `mae`, `rmse`, `mape`.
+**Metrics by `task_type`:**
+
+| `task_type` | Metrics |
+|---|---|
+| `binary` | `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier` |
+| `multiclass` | the same except `brier`; `precision` / `recall` / `f1` are macro-averaged and `roc_auc` is one-vs-rest |
+| `regression` | `r2` (higher is better), `mae`, `rmse`, `mape` (lower is better) |
+
+A metric that does not fit the task type (e.g. `roc_auc` for regression) stops the check with an error that lists the valid ones. Use `min` for higher-is-better metrics and `max` for lower-is-better ones; in `segment_performance` that is `min_value` / `max_value`.
 
 **PSI guide:** below 0.1 is stable, 0.1–0.2 is a moderate shift, above 0.2 is a significant shift.
 
@@ -187,6 +195,17 @@ model_gate:
       params: { metrics: [roc_auc], max_relative_degradation: 0.15 }
       severity: CONDITIONAL GO
 ```
+
+### Regression and multiclass models
+
+`configs/examples/` has a ready `model_gate` block for each, built on the same sample data:
+
+| File | Predicts | Checks |
+|---|---|---|
+| `regression.yaml` | `monthly_charges` | `r2` / `mae` thresholds, error budget (`rmse`, `mape`), overfitting gap, drift, `mae` per contract type |
+| `multiclass.yaml` | `contract_type` | `accuracy` / `roc_auc` thresholds, minority classes (`balanced_accuracy`, `f1_macro`), overfitting gap, drift |
+
+To try one, replace the `model_gate` section of `configs/gatekeeper_rules.yaml` with the example block and run `python train_sample_model.py && pytest gatekeeper/tests`. The sample training script follows `task_type`, `label`, `cat_features` and `drop_columns`, so it trains a regressor or a multiclass classifier as needed. Note how the examples drop columns that would leak the target (`total_charges` is price × tenure, `churn` is an outcome of the price and the contract).
 
 ### Adding a check type
 

@@ -6,6 +6,9 @@
 - **Partial runs:** a run with `-k`, `-m`, `--deselect`, a single file or test, or one stopped early by `-x` is flagged as `PARTIAL RUN` in the terminal and in every report (`partial_run` / `partial_reasons` in JSON) and is written to `partial_report.*`, so it never overwrites `latest_report.*` or the run history. A full run removes stale `partial_report.*` files.
 - **Unique rule names:** a missing or duplicate `name` across `data_quality`, `business_rules` and `model_gate.checks` now stops the run with a clear error instead of pytest silently renaming the test ids.
 - The YAML-driven tests share a `check_result` fixture instead of repeating `record_property` + `assert`.
+- **Regression and multiclass examples:** `configs/examples/regression.yaml` and `multiclass.yaml` hold ready `model_gate` blocks; `train_sample_model.py` now follows `task_type` and trains a regressor or a multiclass classifier. The sample data has learnable `monthly_charges` and `contract_type` columns for them.
+- **Multiclass fixes:** `precision`, `recall` and `f1` are macro-averaged (they used to fail), `roc_auc` / `log_loss` use the model's class order. A metric that does not fit `task_type` is rejected with a clear message.
+- `segment_performance` accepts `max_value` for lower-is-better metrics such as `mae`.
 
 **Upgrading from 0.2.0:** copy `gatekeeper/rules.py`, `gatekeeper/tests/` (`conftest.py` and the three test files), `shared/decision_engine.py` and `shared/html_report.py` from a fresh `aiml-quality init` into your project. `require_data_go` defaults to `true` even if it is missing from your YAML.
 

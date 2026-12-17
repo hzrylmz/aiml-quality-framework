@@ -134,8 +134,11 @@ business_rules:
 #
 #    Check types: performance | train_test_gap | feature_drift |
 #                 label_drift | segment_performance | leakage
-#    Metrics: accuracy, balanced_accuracy, precision, recall, f1, f1_macro,
-#             roc_auc, log_loss, brier, r2, mae, rmse, mape
+#    Metrics: binary     -> accuracy, balanced_accuracy, precision, recall, f1,
+#                           f1_macro, roc_auc, log_loss, brier
+#             multiclass -> the same except brier
+#             regression -> r2, mae, rmse, mape
+#    Regression / multiclass model? See configs/examples/ for a ready model_gate block.
 # ---------------------------------------------------------------------
 model_gate:
   model_path: models/selected_model.pkl
