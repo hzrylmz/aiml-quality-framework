@@ -2,14 +2,19 @@
 
 * Session fixtures: rules, dataset and validators (loaded once).
 * Every test's outcome + severity is recorded in the DecisionEngine.
+* Runs that cover only part of the gate (-k, -m, a single file or test, -x) are
+  marked as partial and written to partial_report.* instead of latest_report.*.
 * At the end of the session the decision report (JSON / HTML / Markdown) is written to reports/gatekeeper/.
 """
 
 from __future__ import annotations
 
+import fnmatch
+from pathlib import Path
+
 import pytest
 
-from gatekeeper.rules import load_rules
+from gatekeeper.rules import RulesConfigError, load_rules
 from gatekeeper.validators import BusinessValidator, GXValidator, ModelValidator
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
@@ -17,6 +22,8 @@ from shared.decision_engine import DecisionEngine, TestResult
 
 ENGINE_KEY = pytest.StashKey[DecisionEngine]()
 REPORT_PATHS_KEY = pytest.StashKey[dict]()
+DESELECTED_KEY = pytest.StashKey[int]()
+TESTS_DIR = Path(__file__).resolve().parent
 
 
 # ============================================================ fixtures
@@ -45,9 +52,30 @@ def model_validator(rules, dataset) -> ModelValidator:
     return ModelValidator(rules["model_gate"], df=dataset)
 
 
+@pytest.fixture
+def engine(request) -> DecisionEngine:
+    """The session's decision engine, holding the results recorded so far."""
+    return request.config.stash[ENGINE_KEY]
+
+
+@pytest.fixture
+def check_result(record_property):
+    """Records a ValidationResult's message and details for the report, then fails the test if it did not pass."""
+
+    def check(result) -> None:
+        record_property("message", result.message)
+        record_property("details", result.details)
+        assert result.success, result.failure_message()
+
+    return check
+
+
 # ============================================================ hooks
 def pytest_configure(config: pytest.Config) -> None:
-    rules = load_rules()
+    try:
+        rules = load_rules()
+    except RulesConfigError as exc:
+        raise pytest.UsageError(str(exc)) from None
     report_cfg = rules.get("report", {})
     config.stash[ENGINE_KEY] = DecisionEngine(
         project_name=rules.get("project", {}).get("name", "aiml-project"),
@@ -56,6 +84,40 @@ def pytest_configure(config: pytest.Config) -> None:
         formats=report_cfg.get("formats") or ["json", "html"],
         keep_last=report_cfg.get("keep_last", 0),
     )
+    config.stash[DESELECTED_KEY] = 0
+
+
+def pytest_deselected(items: list[pytest.Item]) -> None:
+    if items:
+        config = items[0].config
+        config.stash[DESELECTED_KEY] = config.stash.get(DESELECTED_KEY, 0) + len(items)
+
+
+def _test_files(config: pytest.Config) -> set[Path]:
+    """Every test file of the gate, by the python_files patterns."""
+    patterns = config.getini("python_files")
+    return {
+        path.resolve()
+        for path in TESTS_DIR.rglob("*.py")
+        if any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns)
+    }
+
+
+def _partial_reasons(session: pytest.Session, engine: DecisionEngine) -> list[str]:
+    """Why this run does not cover the whole gate; empty for a full run."""
+    config = session.config
+    reasons = []
+    deselected = config.stash.get(DESELECTED_KEY, 0)
+    if deselected:
+        reasons.append(engine.t("partial_deselected").format(n=deselected))
+    if any("::" in str(arg) for arg in config.args):
+        reasons.append(engine.t("partial_nodeid"))
+    collected = {Path(item.path).resolve() for item in session.items}
+    if not deselected and collected < _test_files(config):
+        reasons.append(engine.t("partial_files"))
+    if len(engine.results) < len(session.items):
+        reasons.append(engine.t("partial_stopped").format(ran=len(engine.results), total=len(session.items)))
+    return reasons
 
 
 def _short(text: str, limit: int = 500) -> str:
@@ -104,6 +166,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     engine = session.config.stash.get(ENGINE_KEY, None)
     if engine is None or not engine.results:
         return
+    engine.partial_reasons = _partial_reasons(session, engine)
     session.config.stash[REPORT_PATHS_KEY] = engine.write_reports()
 
 
@@ -115,6 +178,11 @@ def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Co
     decision = engine.decide().value
     color = {"GO": {"green": True}, "CONDITIONAL GO": {"yellow": True}, "NO-GO": {"red": True}}[decision]
     terminalreporter.section(engine.t("terminal_title"), sep="=", bold=True, **color)
-    terminalreporter.write_line(f"{engine.t('decision')} : {engine.decision_label()}", bold=True, **color)
+    label = engine.decision_label()
+    if engine.partial_reasons:
+        label += f"  ({engine.t('partial_run')})"
+    terminalreporter.write_line(f"{engine.t('decision')} : {label}", bold=True, **color)
+    if engine.partial_reasons:
+        terminalreporter.write_line(f"⚠️  {engine.partial_note()}", yellow=True)
     for fmt, path in paths.items():
         terminalreporter.write_line(f"{fmt.upper():<5} : {path}")

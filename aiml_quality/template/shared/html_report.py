@@ -62,6 +62,7 @@ h1{margin:4px 0 0;font-size:26px;font-weight:700}
 .hero .label{font-size:13px;color:var(--ink-3);font-weight:600;text-transform:uppercase;letter-spacing:.08em}
 .hero .value{font-size:48px;font-weight:700;line-height:1.05;color:var(--tone-ink)}
 .hero .sub{color:var(--ink-2);margin-top:4px}
+.partial{display:inline-block;margin-left:10px;vertical-align:middle;font-size:13px;font-weight:700;letter-spacing:.06em;padding:3px 10px;border-radius:6px;background:var(--warning-wash);color:var(--warning-ink)}
 .tone-good{--tone:var(--good);--tone-ink:var(--good-ink);--wash:var(--good-wash)}
 .tone-warning{--tone:var(--warning);--tone-ink:var(--warning-ink);--wash:var(--warning-wash)}
 .tone-critical{--tone:var(--critical);--tone-ink:var(--critical-ink);--wash:var(--critical-wash)}
@@ -194,6 +195,11 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
         sub = t("hero_conditional").format(n=len(conditional))
     else:
         sub = t("hero_nogo").format(n=len(blocking))
+    partial_badge = ""
+    if data.get("partial_run"):
+        # A partial GO must not read as "ready for production"
+        sub = data["partial_note"]
+        partial_badge = f'<span class="partial">⚠ {escape(t("partial_run"))}</span>'
 
     # ---------------------------------------------------------------- tiles + distribution
     tiles = "".join(
@@ -308,7 +314,7 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
     <div class="badge">{ICONS[icon]}</div>
     <div>
       <div class="label">{escape(t("decision"))}</div>
-      <div class="value">{escape(t(decision))}</div>
+      <div class="value">{escape(t(decision))}{partial_badge}</div>
       <div class="sub">{escape(sub)}</div>
     </div>
   </section>

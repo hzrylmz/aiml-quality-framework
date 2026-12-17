@@ -116,7 +116,7 @@ HTML  : reports/gatekeeper/latest_report.html
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. There is no model yet, so the model tests are `SKIPPED`. |
 | `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. All 23 tests run, including the model checks. |
-| `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught. |
+| `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught; the model tests are `SKIPPED` because the data already failed. |
 
 ### 📊 The HTML report
 
@@ -208,6 +208,8 @@ Additional rules:
 - **SKIPPED** tests do not affect the decision; they are listed as notes in the report.
 - A failed test without a severity is treated as `NO-GO` (fail safe).
 - Errors during test setup (e.g. a missing data file) also count as `NO-GO`.
+- If data quality or business rules have a `NO-GO` failure, the model tests are `SKIPPED` (`model_gate.require_data_go`, on by default). `CONDITIONAL GO` violations do not block them.
+- A **partial run** (`-k`, `-m`, a single file or test, `-x`) is flagged as `PARTIAL RUN` and written to `partial_report.*`, so it never replaces `latest_report.*`.
 
 ### 🏗️ Page Object Model layers
 

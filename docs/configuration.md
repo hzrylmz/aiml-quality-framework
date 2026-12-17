@@ -39,6 +39,8 @@ report:
 
 **Retention.** With `keep_last: 0` (default) every run overwrites `latest_report.*`, so the folder only ever holds one report per format. With `keep_last: N`, a timestamped copy (`gatekeeper_report_<timestamp>.<fmt>`) is also kept for the last N runs and older ones are deleted; the HTML report then shows those runs as a "Recent runs" timeline. Files of formats you remove from `formats` are deleted on the next run.
 
+**Partial runs.** When only part of the gate runs (`-k`, `-m` or `--deselect` leave tests out, a single file or test is selected, or `-x` stops the run early), the decision is flagged as `PARTIAL RUN` in the terminal and in every report, and the reports are written to `partial_report.*` instead. `latest_report.*`, the timestamped copies and the run history are left untouched, so a quick `pytest -k age_range` can never publish a misleading GO. The next full run deletes `partial_report.*`. In JSON, `partial_run` (true / false) and `partial_reasons` tell you which kind of run it was.
+
 `report.language` controls the HTML / Markdown reports and the terminal summary. The JSON `decision` field is always one of `GO`, `CONDITIONAL GO` or `NO-GO`, regardless of language; `decision_label` contains the translated label.
 
 ## Severity
@@ -51,6 +53,10 @@ Every rule has a `severity`:
 | `CONDITIONAL GO` | The violation is reported; can go live with approval |
 
 The Turkish spelling `KOŞULLU GO` is accepted as well. A rule without a severity defaults to `NO-GO`.
+
+## Rule names
+
+Every rule needs a `name`, and names must be unique across `data_quality`, `business_rules` and `model_gate.checks`: the name is the test id (`pytest -k <name>`) and the key in reports. A missing or duplicate name stops the run with an error that lists the offending names and sections.
 
 ## Data quality rules (Great Expectations)
 
@@ -133,6 +139,8 @@ with open("models/selected_model.pkl", "wb") as f:
 
 Until that file exists, every model test is `SKIPPED` and the decision is not affected.
 
+The model tests are also `SKIPPED` when `data_quality` or `business_rules` already has a `NO-GO` failure: metrics computed on data that failed the gate are not meaningful. The skip reason (with the failing rule names) is listed as a note in the report, and the decision is still NO-GO because of the data failures. `CONDITIONAL GO` violations do not block the model tests. Set `require_data_go: false` to always run them. This relies on pytest running the test files in order, so do not combine it with plugins that shuffle or distribute tests (e.g. `pytest-randomly`, `pytest-xdist`).
+
 > ⚠️ Loading pickle files can execute code. Only use models from a source you trust.
 
 ### Settings
@@ -140,6 +148,7 @@ Until that file exists, every model test is `SKIPPED` and the decision is not af
 ```yaml
 model_gate:
   model_path: models/selected_model.pkl
+  require_data_go: true             # skip model tests if data has NO-GO failures
   label: churn
   task_type: binary                 # binary | multiclass | regression
   cat_features: [contract_type]

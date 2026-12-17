@@ -15,6 +15,9 @@ Report settings (configs/gatekeeper_rules.yaml -> report):
     formats   : any of json, html, md (default: json, html)
     keep_last : 0 (default) = only latest_report.* is written and overwritten on every run;
                 N > 0 = also keep the last N timestamped reports (older ones are deleted)
+
+Partial runs (-k, -m, a single file or test, a run stopped early) are flagged in every
+report and written to partial_report.* so they never replace latest_report.*.
 """
 
 from __future__ import annotations
@@ -99,6 +102,13 @@ TEXT: dict[str, dict[str, str]] = {
         "stage_data_quality": "Data quality",
         "stage_business_rules": "Business rules",
         "stage_model_gate": "Model gate",
+        "partial_run": "PARTIAL RUN",
+        "partial_note": "Only part of the gate ran ({reasons}). This decision does not cover every rule "
+        "and is not a release decision. Report written to partial_report.*, latest_report.* is unchanged.",
+        "partial_deselected": "{n} test(s) deselected with -k / -m / --deselect",
+        "partial_nodeid": "single tests selected",
+        "partial_files": "only some test files selected",
+        "partial_stopped": "run stopped early, {ran} of {total} tests ran",
     },
     "tr": {
         "GO": "GO",
@@ -141,6 +151,13 @@ TEXT: dict[str, dict[str, str]] = {
         "stage_data_quality": "Veri kalitesi",
         "stage_business_rules": "İş kuralları",
         "stage_model_gate": "Model kapısı",
+        "partial_run": "KISMİ KOŞU",
+        "partial_note": "Kapının yalnızca bir kısmı çalıştı ({reasons}). Bu karar tüm kuralları kapsamaz, "
+        "canlıya çıkış kararı değildir. Rapor partial_report.* dosyasına yazıldı, latest_report.* değişmedi.",
+        "partial_deselected": "{n} test -k / -m / --deselect ile dışarıda bırakıldı",
+        "partial_nodeid": "tek tek testler seçildi",
+        "partial_files": "test dosyalarının yalnızca bir kısmı seçildi",
+        "partial_stopped": "koşu erken durdu, {total} testten {ran} tanesi çalıştı",
     },
 }
 
@@ -184,6 +201,8 @@ class DecisionEngine:
         self.formats = [f for f in SUPPORTED_FORMATS if f in formats]
         self.keep_last = max(int(keep_last), 0)
         self.results: list[TestResult] = []
+        # Set by the pytest hooks when the run does not cover the whole gate
+        self.partial_reasons: list[str] = []
 
     def t(self, key: str) -> str:
         return TEXT[self.language].get(key, key)
@@ -200,6 +219,20 @@ class DecisionEngine:
         if failures:
             return Decision.CONDITIONAL_GO
         return Decision.GO
+
+    def blocking_failures(self, stages: tuple[str, ...] | None = None) -> list[TestResult]:
+        """Failed tests with NO-GO severity recorded so far, optionally limited to some stages."""
+        return [
+            r for r in self.results
+            if r.is_failure and r.severity == Severity.NO_GO.value and (stages is None or r.stage in stages)
+        ]
+
+    @property
+    def is_partial(self) -> bool:
+        return bool(self.partial_reasons)
+
+    def partial_note(self) -> str:
+        return self.t("partial_note").format(reasons="; ".join(self.partial_reasons))
 
     def decision_label(self) -> str:
         return self.t(self.decide().value)
@@ -218,6 +251,9 @@ class DecisionEngine:
             "decision": self.decide().value,          # always English: GO | CONDITIONAL GO | NO-GO
             "decision_label": self.decision_label(),  # in the report language
             "language": self.language,
+            "partial_run": self.is_partial,
+            "partial_reasons": list(self.partial_reasons),
+            "partial_note": self.partial_note() if self.is_partial else "",
             "summary": self.summary(),
             "blocking_failures": [asdict(r) for r in failures if r.severity == Severity.NO_GO.value],
             "conditional_failures": [asdict(r) for r in failures if r.severity == Severity.CONDITIONAL_GO.value],
@@ -232,6 +268,10 @@ class DecisionEngine:
         With keep_last > 0, a timestamped copy is kept as well and only the newest
         keep_last runs are retained. Files of formats that are no longer selected
         are removed, so the folder only holds what the config asks for.
+
+        A partial run writes partial_report.<fmt> instead and leaves latest_report.*,
+        the timestamped copies and the run history untouched. A full run removes any
+        partial_report.* left over from earlier partial runs.
         """
         self.output_dir.mkdir(parents=True, exist_ok=True)
         data = self.to_dict()
@@ -240,18 +280,24 @@ class DecisionEngine:
         renderers = {
             "json": lambda: json.dumps(data, ensure_ascii=False, indent=2, default=str),
             "md": lambda: self._to_markdown(data),
-            "html": lambda: render_html(data, self.t, self._history(data, exclude=stamp)),
+            "html": lambda: render_html(data, self.t, [] if self.is_partial else self._history(data, exclude=stamp)),
         }
         written: dict[str, Path] = {}
+        prefix = "partial_report" if self.is_partial else "latest_report"
         for fmt in self.formats:
             text = renderers[fmt]()
-            latest = self.output_dir / f"latest_report.{fmt}"
-            latest.write_text(text, encoding="utf-8")
-            written[fmt] = latest
-            if self.keep_last:
+            target = self.output_dir / f"{prefix}.{fmt}"
+            target.write_text(text, encoding="utf-8")
+            written[fmt] = target
+            if self.keep_last and not self.is_partial:
                 (self.output_dir / f"gatekeeper_report_{stamp}.{fmt}").write_text(text, encoding="utf-8")
 
-        self._prune()
+        if self.is_partial:
+            for fmt in SUPPORTED_FORMATS:
+                if fmt not in self.formats:
+                    (self.output_dir / f"partial_report.{fmt}").unlink(missing_ok=True)
+        else:
+            self._prune()
         return written
 
     def _stamped_files(self) -> dict[str, list[Path]]:
@@ -265,6 +311,7 @@ class DecisionEngine:
 
     def _prune(self) -> None:
         for fmt in SUPPORTED_FORMATS:
+            (self.output_dir / f"partial_report.{fmt}").unlink(missing_ok=True)
             if fmt not in self.formats:
                 (self.output_dir / f"latest_report.{fmt}").unlink(missing_ok=True)
         runs = self._stamped_files()
@@ -301,8 +348,10 @@ class DecisionEngine:
         lines = [
             f"# {t('title')} — {data['project']}",
             "",
-            f"**{t('decision')}: {icon} {data['decision_label']}**",
+            f"**{t('decision')}: {icon} {data['decision_label']}**"
+            + (f" ({t('partial_run')})" if data.get("partial_run") else ""),
             "",
+            *([f"> ⚠️ {data['partial_note']}", ""] if data.get("partial_run") else []),
             f"{t('generated')}: {data['generated_at']}",
             "",
             f"| {t('total')} | {t('passed')} | {t('failed')} | {t('error')} | {t('skipped')} |",

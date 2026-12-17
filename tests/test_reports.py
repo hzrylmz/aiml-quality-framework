@@ -63,3 +63,41 @@ def test_html_is_escaped_and_localized(tmp_path: Path):
 def test_invalid_format_is_rejected(tmp_path: Path):
     with pytest.raises(ValueError):
         DecisionEngine(output_dir=tmp_path, formats=["pdf"])
+
+
+def test_partial_run_writes_separate_report_and_keeps_latest(tmp_path: Path):
+    make_engine(tmp_path, keep_last=3).write_reports()
+    latest = (tmp_path / "latest_report.json").read_text(encoding="utf-8")
+
+    partial = make_engine(tmp_path, keep_last=3)
+    partial.partial_reasons = ["only some test files selected"]
+    paths = partial.write_reports()
+    assert {p.name for p in paths.values()} == {"partial_report.json", "partial_report.html"}
+    assert (tmp_path / "latest_report.json").read_text(encoding="utf-8") == latest   # untouched
+    assert len([n for n in names(tmp_path) if n.startswith("gatekeeper_report_")]) == 2  # no stamped copy
+    data = json.loads((tmp_path / "partial_report.json").read_text(encoding="utf-8"))
+    assert data["partial_run"] is True and "only some test files selected" in data["partial_note"]
+    assert "PARTIAL RUN" in (tmp_path / "partial_report.html").read_text(encoding="utf-8")
+
+    make_engine(tmp_path).write_reports()                       # a full run clears the partial report
+    assert not any(n.startswith("partial_report") for n in names(tmp_path))
+
+
+def test_blocking_failures_by_stage(tmp_path: Path):
+    engine = make_engine(tmp_path)
+    assert engine.blocking_failures() == []                    # the only failure is CONDITIONAL GO
+    engine.add(TestResult("bad", "t::bad", "data_quality", "failed", "NO-GO"))
+    assert [r.name for r in engine.blocking_failures(("data_quality", "business_rules"))] == ["bad"]
+    assert engine.blocking_failures(("model_gate",)) == []
+
+
+def test_rule_names_must_be_unique():
+    from gatekeeper.rules import RulesConfigError, check_unique_names
+
+    ok = {"data_quality": [{"name": "a"}], "business_rules": [{"name": "b"}], "model_gate": {"checks": [{"name": "c"}]}}
+    check_unique_names(ok)
+    dup = {"data_quality": [{"name": "a"}], "model_gate": {"checks": [{"name": "a"}]}}
+    with pytest.raises(RulesConfigError, match="'a' in data_quality, model_gate.checks"):
+        check_unique_names(dup)
+    with pytest.raises(RulesConfigError, match=r"business_rules\[0\] has no 'name'"):
+        check_unique_names({"business_rules": [{"type": "expression"}]})

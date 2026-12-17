@@ -46,6 +46,11 @@ jobs:
           test -f reports/gatekeeper/latest_report.html
           test "$(ls reports/gatekeeper | wc -l)" -eq 2   # default: only latest_report.json + .html
 
+          # Partial run: separate report, latest_report is left alone
+          pytest gatekeeper/tests -q -k age_range
+          grep -q '"partial_run": true' reports/gatekeeper/partial_report.json
+          grep -q '"partial_run": false' reports/gatekeeper/latest_report.json
+
           python train_sample_model.py
           pytest gatekeeper/tests -q
           grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
@@ -53,6 +58,8 @@ jobs:
           python create_sample_data.py --inject-errors
           if pytest gatekeeper/tests -q; then echo "Faulty data should have produced NO-GO"; exit 1; fi
           grep -q '"decision": "NO-GO"' reports/gatekeeper/latest_report.json
+          grep -q 'data_quality/business_rules has NO-GO failures' reports/gatekeeper/latest_report.json
+          test ! -e reports/gatekeeper/partial_report.json   # removed by the full run
 
           python -m watcher.run_monitoring
 

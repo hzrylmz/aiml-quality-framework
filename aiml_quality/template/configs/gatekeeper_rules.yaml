@@ -14,6 +14,9 @@
 #   * No violations                         -> GO
 #   * SKIPPED tests do not affect the decision; they are listed as notes.
 #   * A failed test without severity        -> treated as NO-GO (fail safe)
+#
+# Every rule 'name' must be unique across data_quality, business_rules and
+# model_gate.checks: it is the test id (-k filter) and the key in reports.
 # =====================================================================
 
 project:
@@ -136,6 +139,9 @@ business_rules:
 # ---------------------------------------------------------------------
 model_gate:
   model_path: models/selected_model.pkl
+  # true (default): skip the model tests when data_quality / business_rules already has
+  # a NO-GO failure (CONDITIONAL GO violations do not block). false = always run them.
+  require_data_go: true
   label: churn
   task_type: binary                # binary | multiclass | regression
   cat_features: [contract_type]

@@ -5,6 +5,11 @@ automatically and the decision engine only lists them as notes. Once a model
 is added, the checks under configs/gatekeeper_rules.yaml -> model_gate.checks
 (performance, overfitting, drift, segments, leakage) become active.
 
+With model_gate.require_data_go: true (default), the model tests are also SKIPPED
+when data_quality or business_rules already has a NO-GO failure: metrics computed on
+data that failed the gate are not meaningful. CONDITIONAL GO violations do not block
+them. Skipped tests do not change the decision; the reason is listed as a note.
+
 To create a sample model: python train_sample_model.py
 """
 
@@ -20,6 +25,17 @@ pytestmark = pytest.mark.skipif(
     not ModelValidator.model_exists(MODEL_CFG),
     reason=f"{MODEL_CFG['model_path']} not found - model tests activate once a model is added",
 )
+
+
+@pytest.fixture(autouse=True)
+def _require_data_go(engine):
+    """Skips model tests when an earlier stage has a NO-GO failure (test files run in order)."""
+    if not MODEL_CFG.get("require_data_go", True):
+        return
+    blocking = engine.blocking_failures(stages=("data_quality", "business_rules"))
+    if blocking:
+        names = ", ".join(r.name for r in blocking)
+        pytest.skip(f"data_quality/business_rules has NO-GO failures ({names})")
 
 
 def _check_params():
@@ -41,8 +57,5 @@ def test_model_loads_and_predicts(model_validator, dataset, record_property):
 
 
 @pytest.mark.parametrize("check_cfg", _check_params())
-def test_model_check(check_cfg, model_validator, record_property):
-    result = model_validator.validate_check(check_cfg)
-    record_property("message", result.message)
-    record_property("details", result.details)
-    assert result.success, result.failure_message()
+def test_model_check(check_cfg, model_validator, check_result):
+    check_result(model_validator.validate_check(check_cfg))

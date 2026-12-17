@@ -118,7 +118,7 @@ HTML  : reports/gatekeeper/latest_report.html
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model henüz olmadığı için model testleri `SKIPPED` geçer. |
 | `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. 23 testin tamamı, model kontrolleri dahil, aktif olarak çalışır. |
-| `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır. |
+| `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır; veri zaten kapıdan geçemediği için model testleri `SKIPPED` olur. |
 
 ### 📊 HTML rapor
 
@@ -210,6 +210,8 @@ Ek kurallar:
 - **SKIPPED** testler kararı etkilemez, raporda not olarak listelenir.
 - Severity değeri tanımsız olan bir test başarısız olursa güvenli tarafta kalınır ve test `NO-GO` sayılır.
 - Hazırlık aşamasında oluşan hatalar da `NO-GO` sayılır (ör. veri dosyası yoksa).
+- Veri kalitesi veya iş kurallarında `NO-GO` ihlali varsa model testleri `SKIPPED` olur (`model_gate.require_data_go`, varsayılan olarak açık). `KOŞULLU GO` ihlalleri model testlerini engellemez.
+- **Kısmi koşu** (`-k`, `-m`, tek dosya veya tek test, `-x`) `KISMİ KOŞU` olarak işaretlenir ve `partial_report.*` dosyasına yazılır; `latest_report.*` dosyasının yerini hiçbir zaman almaz.
 
 ### 🏗️ Page Object Model katmanları
 

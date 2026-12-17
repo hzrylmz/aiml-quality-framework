@@ -17,11 +17,8 @@ STAGE = "business_rules"
 
 
 @pytest.mark.parametrize("rule", rule_params("business_rules"))
-def test_business_rule(rule, business_validator, record_property):
-    result = business_validator.validate_rule(rule)
-    record_property("message", result.message)
-    record_property("details", result.details)
-    assert result.success, result.failure_message()
+def test_business_rule(rule, business_validator, check_result):
+    check_result(business_validator.validate_rule(rule))
 
 
 # ---------------------------------------------------------------------------

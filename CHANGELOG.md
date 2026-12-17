@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- **Model tests wait for the data:** if `data_quality` or `business_rules` has a `NO-GO` failure, the model tests are `SKIPPED` with the failing rule names as the reason. `CONDITIONAL GO` violations do not block them, and the decision is unchanged. Controlled by `model_gate.require_data_go` (default `true`).
+- **Partial runs:** a run with `-k`, `-m`, `--deselect`, a single file or test, or one stopped early by `-x` is flagged as `PARTIAL RUN` in the terminal and in every report (`partial_run` / `partial_reasons` in JSON) and is written to `partial_report.*`, so it never overwrites `latest_report.*` or the run history. A full run removes stale `partial_report.*` files.
+- **Unique rule names:** a missing or duplicate `name` across `data_quality`, `business_rules` and `model_gate.checks` now stops the run with a clear error instead of pytest silently renaming the test ids.
+- The YAML-driven tests share a `check_result` fixture instead of repeating `record_property` + `assert`.
+
+**Upgrading from 0.2.0:** copy `gatekeeper/rules.py`, `gatekeeper/tests/` (`conftest.py` and the three test files), `shared/decision_engine.py` and `shared/html_report.py` from a fresh `aiml-quality init` into your project. `require_data_go` defaults to `true` even if it is missing from your YAML.
+
 ## 0.2.0
 
 - **HTML report:** a self-contained `latest_report.html` with the decision, summary tiles, "needs attention" list, run history and a filterable, searchable results table. Follows the viewer's light / dark theme and works offline.
