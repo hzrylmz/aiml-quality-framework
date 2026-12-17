@@ -72,7 +72,7 @@ def init_project(target: Path, force: bool = False) -> int:
         print(f"  cd {target}")
     print("  python create_sample_data.py        # generates sample data/processed_data.parquet")
     print("  pytest gatekeeper/tests -v          # runs the quality gate")
-    print("  # Decision report: reports/gatekeeper/latest_report.md")
+    print("  # Decision report: reports/gatekeeper/latest_report.html")
     return 0
 
 

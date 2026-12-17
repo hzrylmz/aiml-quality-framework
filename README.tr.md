@@ -52,7 +52,7 @@ ML projelerinde "model hazır mı?" sorusu çoğu zaman bir notebook'a bakılara
 <td width="33%" valign="top">
 
 ### 🚦 Net karar
-Her kuralın bir önemi (severity) vardır. Sonuçta bir **GO / KOŞULLU GO / NO-GO** kararı ile JSON ve Markdown rapor üretilir.
+Her kuralın bir önemi (severity) vardır. Sonuçta bir **GO / KOŞULLU GO / NO-GO** kararı, tıklanabilir bir HTML rapor ve CI için bir JSON dosyası üretilir.
 
 </td>
 </tr>
@@ -107,8 +107,8 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 ...
 ============================== GATEKEEPER KARARI ===============================
 Karar : GO
-JSON  : reports/gatekeeper/gatekeeper_report_20261216_212749.json
-MD    : reports/gatekeeper/gatekeeper_report_20261216_212749.md
+JSON  : reports/gatekeeper/latest_report.json
+HTML  : reports/gatekeeper/latest_report.html
 ======================== 15 passed, 8 skipped in 1.50s =========================
 ```
 
@@ -120,8 +120,16 @@ MD    : reports/gatekeeper/gatekeeper_report_20261216_212749.md
 | `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. 23 testin tamamı, model kontrolleri dahil, aktif olarak çalışır. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır. |
 
+### 📊 HTML rapor
+
+`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, son çalıştırmalar, ilgilenilmesi gerekenler ve filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML karar raporu önizlemesi" width="85%">
+</p>
+
 <details>
-<summary><b>📄 Örnek NO-GO raporu</b> (<code>reports/gatekeeper/latest_report.md</code>)</summary>
+<summary><b>📄 Markdown sürümü</b> (isteğe bağlı, <code>formats: [json, html, md]</code>)</summary>
 
 > # Gatekeeper Karar Raporu: churn-model
 >
@@ -159,7 +167,7 @@ flowchart LR
         D --> BR[İş kuralları<br/>pandas]
         M[(Model<br/>.pkl)] --> MG[Model kapısı<br/>scikit-learn]
         DQ & BR & MG --> DE{Karar<br/>motoru}
-        DE --> R[/JSON + MD rapor/]
+        DE --> R[/HTML + JSON rapor/]
     end
 
     subgraph POST["🔭 WATCHER · prod sonrası"]
@@ -228,7 +236,8 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 ├── shared/
 │   ├── config_loader.py           # YAML okuma, proje kökü
 │   ├── data_loader.py             # Parquet okuyucu
-│   └── decision_engine.py         # ⚖️ GO / KOŞULLU GO / NO-GO + JSON & MD rapor
+│   ├── decision_engine.py         # ⚖️ GO / KOŞULLU GO / NO-GO + rapor dosyaları
+│   └── html_report.py             # 📊 Bağımsız HTML rapor
 ├── gatekeeper/
 │   ├── rules.py                   # YAML → pytest parametreleri
 │   ├── validators/                # 🧩 "Page Object" katmanı
@@ -246,7 +255,7 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 │   └── run_monitoring.py
 ├── data/                          # processed_data.parquet
 ├── models/                        # selected_model.pkl
-├── reports/gatekeeper/            # 📄 Karar raporları (latest_report.md / .json)
+├── reports/gatekeeper/            # 📄 latest_report.html / .json (her çalıştırmada üzerine yazılır)
 ├── create_sample_data.py          # Örnek churn verisi (--inject-errors ile hatalı)
 ├── train_sample_model.py          # Örnek sklearn modeli
 ├── pytest.ini
@@ -396,7 +405,8 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 ## 🗺️ Yol haritası
 
 - [x] Gatekeeper: veri kalitesi, iş kuralları, model kapısı
-- [x] GO / KOŞULLU GO / NO-GO karar motoru ve JSON + Markdown rapor
+- [x] GO / KOŞULLU GO / NO-GO karar motoru
+- [x] Filtreli ve çalıştırma geçmişli bağımsız HTML rapor
 - [x] `aiml-quality init` CLI
 - [ ] Watcher: Evidently AI ile drift raporu ve alarm eşikleri
 - [ ] Watcher: Teams / e-posta bildirimleri

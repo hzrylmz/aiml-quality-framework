@@ -2,7 +2,7 @@
 
 * Session fixtures: rules, dataset and validators (loaded once).
 * Every test's outcome + severity is recorded in the DecisionEngine.
-* At the end of the session a JSON + Markdown decision report is written to reports/gatekeeper/.
+* At the end of the session the decision report (JSON / HTML / Markdown) is written to reports/gatekeeper/.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from shared.data_loader import DataLoader
 from shared.decision_engine import DecisionEngine, TestResult
 
 ENGINE_KEY = pytest.StashKey[DecisionEngine]()
-REPORT_PATHS_KEY = pytest.StashKey[tuple]()
+REPORT_PATHS_KEY = pytest.StashKey[dict]()
 
 
 # ============================================================ fixtures
@@ -53,6 +53,8 @@ def pytest_configure(config: pytest.Config) -> None:
         project_name=rules.get("project", {}).get("name", "aiml-project"),
         output_dir=project_root() / report_cfg.get("output_dir", "reports/gatekeeper"),
         language=report_cfg.get("language", "en"),
+        formats=report_cfg.get("formats") or ["json", "html"],
+        keep_last=report_cfg.get("keep_last", 0),
     )
 
 
@@ -114,5 +116,5 @@ def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Co
     color = {"GO": {"green": True}, "CONDITIONAL GO": {"yellow": True}, "NO-GO": {"red": True}}[decision]
     terminalreporter.section(engine.t("terminal_title"), sep="=", bold=True, **color)
     terminalreporter.write_line(f"{engine.t('decision')} : {engine.decision_label()}", bold=True, **color)
-    terminalreporter.write_line(f"JSON  : {paths[0]}")
-    terminalreporter.write_line(f"MD    : {paths[1]}")
+    for fmt, path in paths.items():
+        terminalreporter.write_line(f"{fmt.upper():<5} : {path}")

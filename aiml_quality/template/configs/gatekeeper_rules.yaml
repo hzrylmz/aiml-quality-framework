@@ -25,6 +25,9 @@ dataset:
 report:
   output_dir: reports/gatekeeper
   language: en                 # en | tr  (report and terminal summary language)
+  formats: [json, html]        # any of: json, html, md
+  keep_last: 0                 # 0 = latest_report.* is overwritten on every run
+                               # N = also keep the last N timestamped reports (HTML shows them as a timeline)
 
 # ---------------------------------------------------------------------
 # 1) STRUCTURAL DATA QUALITY  (Great Expectations v1.x)

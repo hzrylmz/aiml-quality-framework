@@ -10,17 +10,27 @@ Decision logic:
     * SKIPPED tests do not affect the decision; they are listed as notes.
     * Failed tests without a severity are treated as NO-GO (fail safe).
 
-Report language: "en" (default) or "tr" (configs/gatekeeper_rules.yaml -> report.language).
+Report settings (configs/gatekeeper_rules.yaml -> report):
+    language  : "en" (default) or "tr"
+    formats   : any of json, html, md (default: json, html)
+    keep_last : 0 (default) = only latest_report.* is written and overwritten on every run;
+                N > 0 = also keep the last N timestamped reports (older ones are deleted)
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+from shared.html_report import render_html
+
+SUPPORTED_FORMATS = ("json", "html", "md")
+STAMPED = re.compile(r"^gatekeeper_report_(\d{8}_\d{6})\.(json|html|md)$")
 
 
 class Severity(str, Enum):
@@ -70,6 +80,25 @@ TEXT: dict[str, dict[str, str]] = {
         "result": "Result",
         "duration": "Duration (s)",
         "terminal_title": "GATEKEEPER DECISION",
+        "hero_go": "All checks passed. Ready for production.",
+        "hero_conditional": "{n} conditional violation(s) need review and approval before going live.",
+        "hero_nogo": "{n} blocking violation(s). Do not deploy.",
+        "distribution": "Result distribution",
+        "history": "Recent runs",
+        "needs_attention": "Needs attention",
+        "filters": "Filters",
+        "filter_all": "All",
+        "filter_failed": "Failed",
+        "filter_passed": "Passed",
+        "filter_skipped": "Skipped",
+        "all_stages": "All stages",
+        "search": "Search tests…",
+        "message": "Message",
+        "duration_short": "Time",
+        "no_match": "No tests match the filters.",
+        "stage_data_quality": "Data quality",
+        "stage_business_rules": "Business rules",
+        "stage_model_gate": "Model gate",
     },
     "tr": {
         "GO": "GO",
@@ -89,10 +118,29 @@ TEXT: dict[str, dict[str, str]] = {
         "all_results": "Tüm sonuçlar",
         "stage": "Aşama",
         "test": "Test",
-        "severity": "Severity",
+        "severity": "Önem",
         "result": "Sonuç",
         "duration": "Süre (s)",
         "terminal_title": "GATEKEEPER KARARI",
+        "hero_go": "Tüm kontroller geçti. Canlıya çıkmaya hazır.",
+        "hero_conditional": "{n} koşullu ihlal var; canlıya çıkmadan önce incelenip onaylanmalı.",
+        "hero_nogo": "{n} engelleyici ihlal var. Canlıya çıkmayın.",
+        "distribution": "Sonuç dağılımı",
+        "history": "Son çalıştırmalar",
+        "needs_attention": "İlgilenilmesi gerekenler",
+        "filters": "Filtreler",
+        "filter_all": "Tümü",
+        "filter_failed": "Başarısız",
+        "filter_passed": "Başarılı",
+        "filter_skipped": "Atlanan",
+        "all_stages": "Tüm aşamalar",
+        "search": "Test ara…",
+        "message": "Mesaj",
+        "duration_short": "Süre",
+        "no_match": "Filtrelere uyan test yok.",
+        "stage_data_quality": "Veri kalitesi",
+        "stage_business_rules": "İş kuralları",
+        "stage_model_gate": "Model kapısı",
     },
 }
 
@@ -124,10 +172,17 @@ class DecisionEngine:
         project_name: str = "aiml-project",
         output_dir: str | Path = "reports/gatekeeper",
         language: str = "en",
+        formats: list[str] | tuple[str, ...] = ("json", "html"),
+        keep_last: int = 0,
     ):
         self.project_name = project_name
         self.output_dir = Path(output_dir)
         self.language = language if language in TEXT else "en"
+        unknown = [f for f in formats if f not in SUPPORTED_FORMATS]
+        if unknown or not formats:
+            raise ValueError(f"report.formats must be a non-empty subset of {SUPPORTED_FORMATS}, got {list(formats)}")
+        self.formats = [f for f in SUPPORTED_FORMATS if f in formats]
+        self.keep_last = max(int(keep_last), 0)
         self.results: list[TestResult] = []
 
     def t(self, key: str) -> str:
@@ -171,24 +226,72 @@ class DecisionEngine:
         }
 
     # ------------------------------------------------------------------ report
-    def write_reports(self) -> tuple[Path, Path]:
+    def write_reports(self) -> dict[str, Path]:
+        """Writes latest_report.<fmt> for every format; returns {format: path}.
+
+        With keep_last > 0, a timestamped copy is kept as well and only the newest
+        keep_last runs are retained. Files of formats that are no longer selected
+        are removed, so the folder only holds what the config asks for.
+        """
         self.output_dir.mkdir(parents=True, exist_ok=True)
         data = self.to_dict()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        json_text = json.dumps(data, ensure_ascii=False, indent=2, default=str)
-        md_text = self._to_markdown(data)
+        renderers = {
+            "json": lambda: json.dumps(data, ensure_ascii=False, indent=2, default=str),
+            "md": lambda: self._to_markdown(data),
+            "html": lambda: render_html(data, self.t, self._history(data, exclude=stamp)),
+        }
+        written: dict[str, Path] = {}
+        for fmt in self.formats:
+            text = renderers[fmt]()
+            latest = self.output_dir / f"latest_report.{fmt}"
+            latest.write_text(text, encoding="utf-8")
+            written[fmt] = latest
+            if self.keep_last:
+                (self.output_dir / f"gatekeeper_report_{stamp}.{fmt}").write_text(text, encoding="utf-8")
 
-        json_path = self.output_dir / f"gatekeeper_report_{stamp}.json"
-        md_path = self.output_dir / f"gatekeeper_report_{stamp}.md"
-        for path, text in [
-            (json_path, json_text),
-            (md_path, md_text),
-            (self.output_dir / "latest_report.json", json_text),
-            (self.output_dir / "latest_report.md", md_text),
-        ]:
-            path.write_text(text, encoding="utf-8")
-        return json_path, md_path
+        self._prune()
+        return written
+
+    def _stamped_files(self) -> dict[str, list[Path]]:
+        """{timestamp: [files]} for timestamped reports in the output folder."""
+        runs: dict[str, list[Path]] = {}
+        for path in self.output_dir.iterdir():
+            match = STAMPED.match(path.name)
+            if match:
+                runs.setdefault(match.group(1), []).append(path)
+        return runs
+
+    def _prune(self) -> None:
+        for fmt in SUPPORTED_FORMATS:
+            if fmt not in self.formats:
+                (self.output_dir / f"latest_report.{fmt}").unlink(missing_ok=True)
+        runs = self._stamped_files()
+        keep = set(sorted(runs)[-self.keep_last:]) if self.keep_last else set()
+        for stamp, files in runs.items():
+            for path in files:
+                if stamp not in keep or path.suffix.lstrip(".") not in self.formats:
+                    path.unlink(missing_ok=True)
+
+    def _history(self, current: dict[str, Any], exclude: str) -> list[dict[str, Any]]:
+        """Decisions of previous kept runs (oldest first) plus the current one, for the HTML timeline."""
+        if not self.keep_last:
+            return []
+        runs = self._stamped_files()
+        runs.pop(exclude, None)  # the current run is appended below
+        history = []
+        for stamp in sorted(runs)[-(self.keep_last - 1):] if self.keep_last > 1 else []:
+            json_file = next((p for p in runs[stamp] if p.suffix == ".json"), None)
+            if json_file is None:
+                continue
+            try:
+                old = json.loads(json_file.read_text(encoding="utf-8"))
+                history.append({"decision": old["decision"], "generated_at": old["generated_at"]})
+            except (ValueError, KeyError):
+                continue
+        history.append({"decision": current["decision"], "generated_at": current["generated_at"]})
+        return history
 
     def _to_markdown(self, data: dict[str, Any]) -> str:
         t = self.t

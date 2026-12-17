@@ -6,7 +6,7 @@ This project was created with `aiml-quality init`.
 
 ```bash
 python create_sample_data.py          # sample data (data/processed_data.parquet)
-pytest gatekeeper/tests -v            # quality gate -> reports/gatekeeper/latest_report.md
+pytest gatekeeper/tests -v            # quality gate -> reports/gatekeeper/latest_report.html
 python train_sample_model.py          # (optional) sample model -> model tests activate
 python -m watcher.run_monitoring      # monitoring pipeline (placeholder)
 ```

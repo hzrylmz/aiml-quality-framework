@@ -43,6 +43,8 @@ jobs:
           python create_sample_data.py
           pytest gatekeeper/tests -q
           grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
+          test -f reports/gatekeeper/latest_report.html
+          test "$(ls reports/gatekeeper | wc -l)" -eq 2   # default: only latest_report.json + .html
 
           python train_sample_model.py
           pytest gatekeeper/tests -q

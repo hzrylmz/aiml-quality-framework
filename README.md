@@ -52,7 +52,7 @@ Schema, null, range, business rule and model thresholds all live in `gatekeeper_
 <td width="33%" valign="top">
 
 ### 🚦 A clear decision
-Every rule has a severity. The run ends with a **GO / CONDITIONAL GO / NO-GO** decision plus JSON and Markdown reports.
+Every rule has a severity. The run ends with a **GO / CONDITIONAL GO / NO-GO** decision, a clickable HTML report and a JSON file for CI.
 
 </td>
 </tr>
@@ -105,8 +105,8 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 ...
 ============================== GATEKEEPER DECISION ==============================
 Decision : GO
-JSON  : reports/gatekeeper/gatekeeper_report_20261216_212749.json
-MD    : reports/gatekeeper/gatekeeper_report_20261216_212749.md
+JSON  : reports/gatekeeper/latest_report.json
+HTML  : reports/gatekeeper/latest_report.html
 ======================== 15 passed, 8 skipped in 1.50s =========================
 ```
 
@@ -118,8 +118,16 @@ MD    : reports/gatekeeper/gatekeeper_report_20261216_212749.md
 | `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. All 23 tests run, including the model checks. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught. |
 
+### 📊 The HTML report
+
+Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, recent runs, what needs attention, and every check with filters, search and expandable details. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML decision report preview" width="85%">
+</p>
+
 <details>
-<summary><b>📄 Sample NO-GO report</b> (<code>reports/gatekeeper/latest_report.md</code>)</summary>
+<summary><b>📄 Markdown version</b> (optional, <code>formats: [json, html, md]</code>)</summary>
 
 > # Gatekeeper Decision Report — churn-model
 >
@@ -157,7 +165,7 @@ flowchart LR
         D --> BR[Business rules<br/>pandas]
         M[(Model<br/>.pkl)] --> MG[Model gate<br/>scikit-learn]
         DQ & BR & MG --> DE{Decision<br/>engine}
-        DE --> R[/JSON + MD report/]
+        DE --> R[/HTML + JSON report/]
     end
 
     subgraph POST["🔭 WATCHER · post-production"]
@@ -226,7 +234,8 @@ Tests do only three things: pass the rule to a validator, record the result and 
 ├── shared/
 │   ├── config_loader.py           # YAML loading, project root
 │   ├── data_loader.py             # Parquet reader
-│   └── decision_engine.py         # ⚖️ GO / CONDITIONAL GO / NO-GO + JSON & MD report
+│   ├── decision_engine.py         # ⚖️ GO / CONDITIONAL GO / NO-GO + report files
+│   └── html_report.py             # 📊 Self-contained HTML report
 ├── gatekeeper/
 │   ├── rules.py                   # YAML → pytest parameters
 │   ├── validators/                # 🧩 "Page Object" layer
@@ -244,7 +253,7 @@ Tests do only three things: pass the rule to a validator, record the result and 
 │   └── run_monitoring.py
 ├── data/                          # processed_data.parquet
 ├── models/                        # selected_model.pkl
-├── reports/gatekeeper/            # 📄 Decision reports (latest_report.md / .json)
+├── reports/gatekeeper/            # 📄 latest_report.html / .json (overwritten each run)
 ├── create_sample_data.py          # Sample churn data (faulty with --inject-errors)
 ├── train_sample_model.py          # Sample sklearn model
 ├── pytest.ini
@@ -296,7 +305,8 @@ data_quality:
 ## 🗺️ Roadmap
 
 - [x] Gatekeeper: data quality, business rules, model gate
-- [x] GO / CONDITIONAL GO / NO-GO decision engine with JSON + Markdown reports
+- [x] GO / CONDITIONAL GO / NO-GO decision engine
+- [x] Self-contained HTML report with filters and run history
 - [x] `aiml-quality init` CLI
 - [x] English and Turkish reports
 - [ ] Watcher: drift reports and alert thresholds with Evidently AI

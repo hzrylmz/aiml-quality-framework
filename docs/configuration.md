@@ -25,11 +25,21 @@ dataset:
 report:
   output_dir: reports/gatekeeper
   language: en                      # en | tr
+  formats: [json, html]             # any of: json, html, md
+  keep_last: 0                      # 0 = overwrite latest_report.* on every run
 ```
 
-Every run writes a timestamped report pair (`gatekeeper_report_<timestamp>.json` / `.md`) and refreshes `latest_report.json` / `latest_report.md`.
+**Formats**
 
-`report.language` controls the Markdown report and the terminal summary. The JSON `decision` field is always one of `GO`, `CONDITIONAL GO` or `NO-GO`, regardless of language; `decision_label` contains the translated label.
+| Format | File | For |
+|---|---|---|
+| `html` | `latest_report.html` | People: a self-contained page with the decision, summary, issues and filterable results |
+| `json` | `latest_report.json` | Machines: CI reads the `decision` field from here |
+| `md` | `latest_report.md` | Optional: paste into a PR comment or a GitHub Actions job summary |
+
+**Retention.** With `keep_last: 0` (default) every run overwrites `latest_report.*`, so the folder only ever holds one report per format. With `keep_last: N`, a timestamped copy (`gatekeeper_report_<timestamp>.<fmt>`) is also kept for the last N runs and older ones are deleted; the HTML report then shows those runs as a "Recent runs" timeline. Files of formats you remove from `formats` are deleted on the next run.
+
+`report.language` controls the HTML / Markdown reports and the terminal summary. The JSON `decision` field is always one of `GO`, `CONDITIONAL GO` or `NO-GO`, regardless of language; `decision_label` contains the translated label.
 
 ## Severity
 
