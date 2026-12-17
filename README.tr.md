@@ -66,7 +66,7 @@ Great Expectations v1.x ile şema, null, benzersizlik ve aralık kontrolleri yap
 <td valign="top">
 
 ### 🤖 Model kapısı
-Performans eşikleri, overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir; ikili, çok sınıflı ve regresyon modelleri desteklenir. Model yoksa bu testler otomatik atlanır.
+Performans eşikleri, kalibrasyon (raporda grafikle), overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir; ikili, çok sınıflı ve regresyon modelleri desteklenir. Model yoksa bu testler otomatik atlanır.
 
 </td>
 <td valign="top">
@@ -109,7 +109,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Karar : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 15 passed, 8 skipped in 1.50s =========================
+======================== 15 passed, 9 skipped in 1.50s =========================
 ```
 
 ### 🎬 Üç senaryoyu deneyin
@@ -117,7 +117,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Komut | Sonuç |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model henüz olmadığı için model testleri `SKIPPED` geçer. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. 23 testin tamamı, model kontrolleri dahil, aktif olarak çalışır. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. 24 testin tamamı, model kontrolleri dahil, aktif olarak çalışır. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır; veri zaten kapıdan geçemediği için model testleri `SKIPPED` olur. |
 
 ### 🔭 Watcher'ı deneyin
@@ -148,7 +148,7 @@ Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar 
 >
 > | Toplam | Başarılı | Başarısız | Hata | Atlanan |
 > |---:|---:|---:|---:|---:|
-> | 23 | 16 | 7 | 0 | 0 |
+> | 24 | 8 | 7 | 0 | 9 |
 >
 > ## 🔴 Engelleyici ihlaller (NO-GO)
 >
@@ -159,8 +159,14 @@ Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar 
 >
 > ## 🟡 Koşullu ihlaller (KOŞULLU GO)
 >
-> - **income_mostly_present** (`data_quality`): 331 beklenmeyen değer (%16.55)
+> - **income_mostly_present** (`data_quality`): 339 beklenmeyen değer (%16.95)
 > - **contract_type_allowed** (`data_quality`): 20 beklenmeyen değer (%1.00); örnek: ['weekly', …]
+> - **test_example_inline_rule_tenure_consistency** (`business_rules`): 11 satırda tenure_months tarih aralığıyla tutarsız
+>
+> ## ⏭️ Atlanan testler (karara etki etmez)
+>
+> - **test_performance_threshold** (`model_gate`): data_quality/business_rules has NO-GO failures (customer_id_unique, age_range, …)
+> - … ve aynı sebeple diğer 8 model testi
 
 </details>
 
@@ -359,6 +365,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `label_drift` | Hedef dağılımı farkı (PSI) | `max_psi: 0.1` |
 | `segment_performance` | Her kategori segmentinde başarı sınırı | `metric: roc_auc`, `min_value: 0.6` veya `metric: mae`, `max_value: 15`, `columns: [region]` |
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
+| `calibration` | Tahmin edilen olasılıklar gözlenen oranlarla örtüşüyor mu (ECE, yalnızca ikili); HTML raporda grafik olarak çizilir | `max_ece: 0.05`, `bins: 10` |
 
 Desteklenen metrikler: `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier`, `r2`, `mae`, `rmse`, `mape`.
 

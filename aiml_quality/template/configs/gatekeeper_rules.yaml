@@ -133,7 +133,7 @@ business_rules:
 #    a sklearn Pipeline that includes categorical encoding is recommended.
 #
 #    Check types: performance | train_test_gap | feature_drift |
-#                 label_drift | segment_performance | leakage
+#                 label_drift | segment_performance | leakage | calibration
 #    Metrics: binary     -> accuracy, balanced_accuracy, precision, recall, f1,
 #                           f1_macro, roc_auc, log_loss, brier
 #             multiclass -> the same except brier
@@ -167,6 +167,12 @@ model_gate:
       type: performance
       params:
         max: { brier: 0.25 }        # lower is better
+      severity: CONDITIONAL GO
+
+    - name: calibration_curve
+      # Expected Calibration Error over 10 probability bins; drawn as a chart in the HTML report
+      type: calibration
+      params: { max_ece: 0.05, bins: 10 }
       severity: CONDITIONAL GO
 
     - name: overfitting_gap

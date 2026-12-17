@@ -37,7 +37,7 @@ CSS = """
   --warning:#fbb315;--warning-ink:#7a5200;--warning-wash:#fff6e0;
   --critical:#dc3c3d;--critical-ink:#a3191a;--critical-wash:#fdecec;
   --neutral:#8a8f98;--neutral-ink:#4a4f57;--neutral-wash:#eef0f3;
-  --accent:#2563eb;
+  --accent:#2563eb;--series:#2563eb;
 }
 @media (prefers-color-scheme:dark){:root{
   --page:#111111;--surface:#191919;--surface-2:#202020;--ink:#f2f2f2;--ink-2:#c2c6cc;--ink-3:#9aa0a8;
@@ -46,7 +46,7 @@ CSS = """
   --warning-ink:#fbb315;--warning-wash:#2e2510;
   --critical-ink:#f07172;--critical-wash:#311516;
   --neutral:#7d838c;--neutral-ink:#c2c6cc;--neutral-wash:#26282b;
-  --accent:#60a5fa;
+  --accent:#60a5fa;--series:#338ced;
 }}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -108,11 +108,32 @@ td.msg{color:var(--ink-2);word-break:break-word}
 .sev{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap;background:var(--wash);color:var(--tone-ink)}
 tr.detail td{background:var(--surface-2);padding:0 14px 14px}
 tr.detail pre{margin:0;padding:12px;background:var(--surface);border:1px solid var(--hair);border-radius:8px;font-size:12.5px;overflow:auto;max-height:340px}
+.cal{padding:16px 18px;margin-bottom:12px}
+.cal-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:4px}
+.cal-head .ece{color:var(--ink-2);font-size:14px;font-variant-numeric:tabular-nums}
+.cal-note{color:var(--ink-3);font-size:13px;margin:0 0 8px}
+.cal-body{display:grid;grid-template-columns:minmax(0,440px) 1fr;gap:28px;align-items:start}
+.cal-plot{position:relative}
+svg.chart{display:block;width:100%;height:auto;fill:none;stroke:none;overflow:visible}
+.chart .grid{stroke:var(--grid);stroke-width:1}
+.chart .tick{fill:var(--ink-3);font-size:11px}
+.chart .axis-title{fill:var(--ink-2);font-size:12px}
+.chart .ref{stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:6 4}
+.chart .ref-label{fill:var(--ink-3);font-size:11px}
+.chart .line{stroke:var(--series);stroke-width:2}
+.chart .dot{fill:var(--series);stroke:var(--surface);stroke-width:2;transition:r .1s}
+.chart .hit{fill:transparent;cursor:pointer;outline:none}
+.chart .hit:hover+.dot,.chart .hit:focus+.dot{r:7}
+.chart .hit:focus-visible{stroke:var(--accent);stroke-width:2}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12.5px;line-height:1.4;padding:6px 9px;border-radius:8px;white-space:nowrap;transform:translate(-50%,calc(-100% - 12px))}
+table.cal-table{font-size:13px}
+table.cal-table td,table.cal-table th{padding:6px 10px}
+table.cal-table td.num{color:var(--ink);display:table-cell}
 .hidden{display:none}
 .empty{padding:24px;text-align:center;color:var(--ink-3)}
 footer{margin-top:28px;color:var(--ink-3);font-size:12.5px;text-align:center}
 footer a{color:inherit}
-@media (max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}.hero .value{font-size:36px}input[type=search]{margin-left:0;width:100%}
+@media (max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}.cal-body{grid-template-columns:1fr}.hero .value{font-size:36px}input[type=search]{margin-left:0;width:100%}
   th:nth-child(5),td.num{display:none}}
 @media print{.filters{display:none}tr.detail.hidden{display:table-row}}
 """
@@ -156,6 +177,20 @@ JS = """
     const open = d.classList.toggle('hidden') === false;
     r.setAttribute('aria-expanded', String(open));
   }
+  document.querySelectorAll('.cal-plot').forEach(plot => {
+    const tip = plot.querySelector('.tip');
+    const show = h => {
+      const box = plot.getBoundingClientRect(), dot = h.getBoundingClientRect();
+      tip.textContent = h.dataset.tip;
+      tip.style.left = (dot.left + dot.width / 2 - box.left) + 'px';
+      tip.style.top = (dot.top + dot.height / 2 - box.top) + 'px';
+      tip.classList.remove('hidden');
+    };
+    plot.querySelectorAll('.hit').forEach(h => {
+      ['pointerenter', 'focus'].forEach(e => h.addEventListener(e, () => show(h)));
+      ['pointerleave', 'blur'].forEach(e => h.addEventListener(e, () => tip.classList.add('hidden')));
+    });
+  });
   rows.forEach(r => {
     r.addEventListener('click', () => toggle(r));
     r.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(r); } });
@@ -173,6 +208,60 @@ def _severity(severity: str, t: Callable[[str], str], active: bool = True) -> st
     """Colored when the test failed; neutral otherwise (it is only the potential impact)."""
     tone = ("critical" if severity == "NO-GO" else "warning") if active else "neutral"
     return f'<span class="sev tone-{tone}">{escape(t(severity))}</span>'
+
+
+def _calibration_chart(r: dict[str, Any], t: Callable[[str], str]) -> str:
+    """Reliability diagram for one calibration check: observed rate vs mean predicted probability per bin."""
+    d = r["details"]
+    bins = d["calibration_bins"]
+    w, h, left, right, top, bottom = 360, 300, 46, 14, 12, 44
+    x = lambda v: left + v * (w - left - right)  # noqa: E731
+    y = lambda v: h - bottom - v * (h - top - bottom)  # noqa: E731
+
+    parts = []
+    for v in (0, 0.25, 0.5, 0.75, 1):
+        parts.append(f'<line class="grid" x1="{x(0)}" x2="{x(1)}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>')
+        parts.append(f'<text class="tick" x="{x(0) - 8}" y="{y(v) + 4:.1f}" text-anchor="end">{v:g}</text>')
+        parts.append(f'<text class="tick" x="{x(v):.1f}" y="{h - bottom + 18}" text-anchor="middle">{v:g}</text>')
+    parts.append(f'<text class="axis-title" x="{x(0.5):.1f}" y="{h - 6}" text-anchor="middle">{escape(t("cal_predicted"))}</text>')
+    parts.append(
+        f'<text class="axis-title" transform="translate(12 {y(0.5):.1f}) rotate(-90)" text-anchor="middle">'
+        f'{escape(t("cal_observed"))}</text>'
+    )
+    parts.append(f'<line class="ref" x1="{x(0)}" y1="{y(0)}" x2="{x(1)}" y2="{y(1)}"/>')
+    # label sits left of the line's top end, so the dashes never run through it
+    parts.append(f'<text class="ref-label" x="{x(0.9):.1f}" y="{y(1) + 14}" text-anchor="end">{escape(t("cal_perfect"))}</text>')
+    points = " ".join(f'{x(b["mean_predicted"]):.1f},{y(b["observed_rate"]):.1f}' for b in bins)
+    parts.append(f'<polyline class="line" points="{points}"/>')
+    for b in bins:
+        cx, cy = x(b["mean_predicted"]), y(b["observed_rate"])
+        tip = (
+            f'{b["from"]:g}–{b["to"]:g} · {t("cal_n")} {b["n"]} · '
+            f'{t("cal_predicted")} {b["mean_predicted"]:.3f} · {t("cal_observed")} {b["observed_rate"]:.3f}'
+        )
+        parts.append(
+            f'<circle class="hit" cx="{cx:.1f}" cy="{cy:.1f}" r="12" tabindex="0" data-tip="{escape(tip)}">'
+            f"<title>{escape(tip)}</title></circle>"
+            f'<circle class="dot" cx="{cx:.1f}" cy="{cy:.1f}" r="5"/>'
+        )
+    rows = "".join(
+        f'<tr><td>{b["from"]:g}–{b["to"]:g}</td><td class="num">{b["n"]}</td>'
+        f'<td class="num">{b["mean_predicted"]:.3f}</td><td class="num">{b["observed_rate"]:.3f}</td></tr>'
+        for b in bins
+    )
+    label = f'{t("calibration")} {r["name"]}: ECE {d["ece"]} (max {d["max_ece"]})'
+    return (
+        f'<div class="card cal"><div class="cal-head"><b>{escape(r["name"])}</b>{_status(r["outcome"], t)}'
+        f'<span class="ece">ECE {d["ece"]} · max {d["max_ece"]} · {escape(str(d.get("split", "test")))}</span></div>'
+        f'<p class="cal-note">{escape(t("cal_note"))}</p>'
+        f'<div class="cal-body"><div class="cal-plot">'
+        f'<svg class="chart" viewBox="0 0 {w} {h}" role="img" aria-label="{escape(label)}">'
+        f'{"".join(parts)}</svg><div class="tip hidden" role="status"></div></div>'
+        f'<table class="cal-table"><thead><tr>'
+        f'<th>{escape(t("cal_bin"))}</th><th style="text-align:right">{escape(t("cal_n"))}</th>'
+        f'<th style="text-align:right">{escape(t("cal_predicted"))}</th>'
+        f'<th style="text-align:right">{escape(t("cal_observed"))}</th></tr></thead><tbody>{rows}</tbody></table></div></div>'
+    )
 
 
 def _stage_name(stage: str, t: Callable[[str], str]) -> str:
@@ -255,6 +344,16 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
             )
         issues_html = f'<h2>{escape(t("needs_attention"))}</h2><div class="issues">{"".join(items)}</div>'
 
+    # ---------------------------------------------------------------- calibration charts
+    calibrated = [
+        r for r in results
+        if r["outcome"] in ("passed", "failed") and (r.get("details") or {}).get("calibration_bins")
+    ]
+    calibration_html = (
+        f'<h2>{escape(t("calibration"))}</h2>{"".join(_calibration_chart(r, t) for r in calibrated)}'
+        if calibrated else ""
+    )
+
     # ---------------------------------------------------------------- table
     stages_seen: list[str] = []
     body = []
@@ -323,6 +422,7 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
   {dist}
   {history_html}
   {issues_html}
+  {calibration_html}
   {table}
 
   <footer>aiml-quality-framework · <a href="https://github.com/hzrylmz/aiml-quality-framework">github.com/hzrylmz/aiml-quality-framework</a></footer>

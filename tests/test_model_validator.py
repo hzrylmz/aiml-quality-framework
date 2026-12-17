@@ -57,3 +57,28 @@ def test_regression_metrics_and_segment_max_value(data):
     assert not strict.success
     with pytest.raises(ValueError, match="does not apply to task_type 'regression'"):
         v.validate_check({"name": "a", "type": "performance", "params": {"min": {"roc_auc": 0.5}}})
+
+
+def test_calibration_ece_and_bins(data):
+    binary = data.assign(y=(data["x"] + np.random.default_rng(1).normal(size=len(data)) > 0).astype(int))
+    v = make_validator("binary", binary, LogisticRegression())
+    result = v.validate_check({"name": "cal", "type": "calibration", "params": {"max_ece": 0.1, "bins": 5}})
+    assert result.success, result.message
+    bins = result.details["calibration_bins"]
+    assert sum(b["n"] for b in bins) == len(v.splits()[1])          # every test row lands in one bin
+    assert all(0 <= b["mean_predicted"] <= 1 and 0 <= b["observed_rate"] <= 1 for b in bins)
+    strict = v.validate_check({"name": "cal", "type": "calibration", "params": {"max_ece": 0.0}})
+    assert not strict.success
+
+
+def test_calibration_uses_the_positive_class_of_string_labels(data):
+    labelled = data.assign(y=np.where(data["x"] > 0, "yes", "no"))
+    v = make_validator("binary", labelled, LogisticRegression())
+    result = v.validate_check({"name": "cal", "type": "calibration", "params": {"max_ece": 0.2}})
+    assert result.success, result.message
+
+
+def test_calibration_only_applies_to_binary(data):
+    v = make_validator("regression", data.rename(columns={"reg": "y"}), LinearRegression())
+    result = v.validate_check({"name": "cal", "type": "calibration"})
+    assert result.success and "Only applies to binary" in result.message

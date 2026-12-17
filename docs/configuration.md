@@ -169,6 +169,7 @@ model_gate:
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
 | `segment_performance` | Performance bound in every categorical segment | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
+| `calibration` | Predicted probabilities match observed rates: Expected Calibration Error over equal-width probability bins (binary only). The HTML report draws it as a calibration chart with the bins as a table. | `max_ece`, `bins` (default 10), `split` |
 
 **Metrics by `task_type`:**
 

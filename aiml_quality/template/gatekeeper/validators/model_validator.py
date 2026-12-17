@@ -13,6 +13,7 @@ Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     label_drift          Target distribution shift (PSI)
     segment_performance  Performance bound (min_value / max_value) per categorical segment
     leakage              A single column predicting the target suspiciously well (data leakage)
+    calibration          Predicted probabilities match observed rates (ECE); binary only
 
 To add a check type: write a function and register it with @ModelValidator.register("type_name").
 
@@ -306,3 +307,38 @@ def _leakage(v: ModelValidator, max_single_feature_auc: float = 0.95):
         else f"Strongest single column: {worst} AUC={scores[worst]}"
     )
     return not suspicious, message, {"single_feature_auc": scores, "max": max_single_feature_auc}
+
+
+@ModelValidator.register("calibration")
+def _calibration(v: ModelValidator, max_ece: float = 0.05, bins: int = 10, split: str = "test"):
+    """Expected Calibration Error: the gap between predicted probability and observed positive rate,
+    averaged over equal-width probability bins and weighted by bin size. The bins feed the
+    calibration chart in the HTML report."""
+    if v.task_type != "binary":
+        return True, "Only applies to binary classification", {}
+    p = v.predictions(split)
+    if p["proba"] is None:
+        raise ValueError("'calibration' requires the model to implement predict_proba()")
+    classes = getattr(v.model, "classes_", None)
+    positive = classes[1] if classes is not None and len(classes) == 2 else 1
+    y = (p["y"] == positive).astype(float)
+    proba = p["proba"].astype(float)
+
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    which = np.clip(np.digitize(proba, edges[1:-1]), 0, bins - 1)
+    rows, ece = [], 0.0
+    for b in range(bins):
+        mask = which == b
+        n = int(mask.sum())
+        if not n:
+            continue
+        predicted, observed = float(proba[mask].mean()), float(y[mask].mean())
+        ece += n / len(y) * abs(observed - predicted)
+        rows.append({
+            "from": round(float(edges[b]), 3), "to": round(float(edges[b + 1]), 3), "n": n,
+            "mean_predicted": round(predicted, 4), "observed_rate": round(observed, 4),
+        })
+    ece = round(ece, 4)
+    return ece <= max_ece, f"ECE={ece} (max {max_ece})", {
+        "ece": ece, "max_ece": max_ece, "split": split, "calibration_bins": rows,
+    }

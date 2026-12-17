@@ -101,3 +101,16 @@ def test_rule_names_must_be_unique():
         check_unique_names(dup)
     with pytest.raises(RulesConfigError, match=r"business_rules\[0\] has no 'name'"):
         check_unique_names({"business_rules": [{"type": "expression"}]})
+
+
+def test_calibration_chart_is_rendered(tmp_path: Path):
+    engine = make_engine(tmp_path)
+    bins = [{"from": 0.0, "to": 0.5, "n": 40, "mean_predicted": 0.2, "observed_rate": 0.25},
+            {"from": 0.5, "to": 1.0, "n": 20, "mean_predicted": 0.7, "observed_rate": 0.65}]
+    engine.add(TestResult("calibration_curve", "t::cal", "model_gate", "passed", "CONDITIONAL GO", "ECE=0.05",
+                          details={"ece": 0.05, "max_ece": 0.1, "split": "test", "calibration_bins": bins}))
+    engine.write_reports()
+    html = (tmp_path / "latest_report.html").read_text(encoding="utf-8")
+    assert html.count('class="hit"') == 2 and 'class="cal-table"' in html
+    make_engine(tmp_path).write_reports()                       # no calibration result -> no chart section
+    assert 'class="card cal"' not in (tmp_path / "latest_report.html").read_text(encoding="utf-8")

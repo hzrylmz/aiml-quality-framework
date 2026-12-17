@@ -109,6 +109,14 @@ TEXT: dict[str, dict[str, str]] = {
         "partial_nodeid": "single tests selected",
         "partial_files": "only some test files selected",
         "partial_stopped": "run stopped early, {ran} of {total} tests ran",
+        "calibration": "Calibration",
+        "cal_note": "Each point is a probability bin. On the dashed line the predicted probability matches the observed rate; "
+        "above it the model under-predicts, below it over-predicts.",
+        "cal_predicted": "Mean predicted probability",
+        "cal_observed": "Observed positive rate",
+        "cal_perfect": "Perfect calibration",
+        "cal_bin": "Probability bin",
+        "cal_n": "Samples",
     },
     "tr": {
         "GO": "GO",
@@ -158,6 +166,14 @@ TEXT: dict[str, dict[str, str]] = {
         "partial_nodeid": "tek tek testler seçildi",
         "partial_files": "test dosyalarının yalnızca bir kısmı seçildi",
         "partial_stopped": "koşu erken durdu, {total} testten {ran} tanesi çalıştı",
+        "calibration": "Kalibrasyon",
+        "cal_note": "Her nokta bir olasılık aralığıdır. Kesikli çizgi üzerinde tahmin edilen olasılık gözlenen orana eşittir; "
+        "çizginin üstünde model olasılığı düşük, altında yüksek tahmin eder.",
+        "cal_predicted": "Ortalama tahmin olasılığı",
+        "cal_observed": "Gözlenen pozitif oranı",
+        "cal_perfect": "Mükemmel kalibrasyon",
+        "cal_bin": "Olasılık aralığı",
+        "cal_n": "Örnek",
     },
 }
 

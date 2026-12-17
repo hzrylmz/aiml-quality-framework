@@ -66,7 +66,7 @@ Schema, null, uniqueness and range checks with Great Expectations v1.x. No persi
 <td valign="top">
 
 ### 🤖 Model gate
-Performance thresholds, overfitting, PSI drift, segment performance and data leakage, for binary, multiclass and regression models. Skipped automatically until a model exists.
+Performance thresholds, calibration (with a chart in the report), overfitting, PSI drift, segment performance and data leakage, for binary, multiclass and regression models. Skipped automatically until a model exists.
 
 </td>
 <td valign="top">
@@ -107,7 +107,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Decision : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 15 passed, 8 skipped in 1.50s =========================
+======================== 15 passed, 9 skipped in 1.50s =========================
 ```
 
 ### 🎬 Try three scenarios
@@ -115,7 +115,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Command | Result |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. There is no model yet, so the model tests are `SKIPPED`. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. All 23 tests run, including the model checks. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. All 24 tests run, including the model checks. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught; the model tests are `SKIPPED` because the data already failed. |
 
 ### 🔭 Try the Watcher
@@ -146,7 +146,7 @@ Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, 
 >
 > | Total | Passed | Failed | Error | Skipped |
 > |---:|---:|---:|---:|---:|
-> | 23 | 16 | 7 | 0 | 0 |
+> | 24 | 8 | 7 | 0 | 9 |
 >
 > ## 🔴 Blocking violations (NO-GO)
 >
@@ -157,8 +157,14 @@ Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, 
 >
 > ## 🟡 Conditional violations (CONDITIONAL GO)
 >
-> - **income_mostly_present** (`data_quality`) — 331 unexpected values (16.55%)
+> - **income_mostly_present** (`data_quality`) — 339 unexpected values (16.95%)
 > - **contract_type_allowed** (`data_quality`) — 20 unexpected values (1.00%); sample: ['weekly', …]
+> - **test_example_inline_rule_tenure_consistency** (`business_rules`) — 11 rows have tenure_months inconsistent with the date range
+>
+> ## ⏭️ Skipped tests (do not affect the decision)
+>
+> - **test_performance_threshold** (`model_gate`) — data_quality/business_rules has NO-GO failures (customer_id_unique, age_range, …)
+> - … and the other 8 model tests, for the same reason
 
 </details>
 
