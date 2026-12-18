@@ -222,10 +222,10 @@ def _min_positive_rate(v, min_rate: float):
 ## Data profiling
 
 ```bash
-aiml-quality profile data/processed_data.parquet [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
+aiml-quality profile [data/processed_data.parquet] [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
 ```
 
-Profiles one `.parquet` or `.csv` file and writes two files to `profiling/` (git-ignored in generated projects):
+Profiles one `.parquet` or `.csv` file. Without a path, inside a project, it profiles `dataset.path` of `configs/gatekeeper_rules.yaml`. It writes two files to `profiling/` (git-ignored in generated projects):
 
 - **`<name>_profile.html`**: a self-contained report in the style of the decision report. Summary tiles, column types, alerts, missing values, and a card per column with its statistics and a chart: a histogram with the median for numbers and dates, frequency bars for categories, the duplicated values for an identifier. Every chart has hover details and a table view. The report language follows `report.language` in `configs/gatekeeper_rules.yaml` when run inside a project, else English.
 - **`<name>_suggested_rules.yaml`**: Gatekeeper rules in the format of `gatekeeper_rules.yaml`, each with a comment saying why it was suggested.

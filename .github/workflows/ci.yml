@@ -76,7 +76,7 @@ jobs:
         working-directory: ${{ runner.temp }}/demo
         run: |
           python create_sample_data.py --inject-errors
-          aiml-quality profile data/processed_data.parquet
+          aiml-quality profile                     # no path: dataset.path of the project
           test -s profiling/processed_data_profile.html
           python -c "import yaml; d = yaml.safe_load(open('profiling/processed_data_suggested_rules.yaml')); assert d['data_quality']"
           grep -q 'Duplicate IDs' profiling/processed_data_profile.html   # the injected duplicate ids are flagged

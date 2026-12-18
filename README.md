@@ -134,7 +134,8 @@ Evidently's drift report is written to `reports/watcher/latest_drift_report.html
 Starting with a new dataset? Profile it first:
 
 ```bash
-aiml-quality profile data/processed_data.parquet      # .parquet or .csv
+aiml-quality profile                                  # inside a project: profiles dataset.path
+aiml-quality profile data/processed_data.parquet      # or any .parquet / .csv file
 ```
 
 | Output | What it is |
@@ -332,7 +333,8 @@ data_quality:
 | `aiml-quality init` | Copies the template into the current directory |
 | `aiml-quality init <dir>` | Copies the template into the given directory (created if missing) |
 | `aiml-quality init --force` | Overwrites existing files. Without this flag, existing files are kept and a warning is shown. |
-| `aiml-quality profile <file>` | Profiles a `.parquet` / `.csv` file into `profiling/`: an HTML report and suggested rules |
+| `aiml-quality profile` | Inside a project: profiles `dataset.path` of `configs/gatekeeper_rules.yaml` into `profiling/` |
+| `aiml-quality profile <file>` | Profiles any `.parquet` / `.csv` file into `profiling/`: an HTML report and suggested rules |
 | `aiml-quality profile <file> --no-sample` | The same, without the first 10 rows in the report |
 | `aiml-quality --version` | Shows the version |
 

@@ -116,6 +116,26 @@ def test_cli_profile_writes_report_and_rules(tmp_path: Path, df):
     assert main(["profile", str(tmp_path / "missing.parquet"), "--output-dir", str(out)]) == 1
 
 
+def test_cli_profile_without_a_path_uses_the_project_dataset(tmp_path: Path, df, monkeypatch, capsys):
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "gatekeeper_rules.yaml").write_text(
+        "dataset:\n  path: data/my_data.parquet\nreport:\n  language: tr\n", encoding="utf-8"
+    )
+    (tmp_path / "data").mkdir()
+    df.to_parquet(tmp_path / "data" / "my_data.parquet")
+    monkeypatch.chdir(tmp_path)
+    assert main(["profile"]) == 0
+    assert "data/my_data.parquet" in capsys.readouterr().out
+    html = (tmp_path / "profiling" / "my_data_profile.html").read_text(encoding="utf-8")
+    assert "Veri profili" in html                                       # project language is used too
+
+
+def test_cli_profile_without_a_path_outside_a_project(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert main(["profile"]) == 1
+    assert "no data file given" in capsys.readouterr().err
+
+
 def test_suggested_rules_pass_on_their_data_and_catch_errors(tmp_path: Path):
     """End to end: rules suggested from clean data give GO on it and NO-GO on faulty data."""
     project = tmp_path / "demo"

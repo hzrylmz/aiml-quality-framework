@@ -136,7 +136,8 @@ Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar 
 Yeni bir veri setiyle mi başlıyorsunuz? Önce profilini çıkarın:
 
 ```bash
-aiml-quality profile data/processed_data.parquet      # .parquet veya .csv
+aiml-quality profile                                  # proje klasöründe: dataset.path dosyasının profilini çıkarır
+aiml-quality profile data/processed_data.parquet      # ya da herhangi bir .parquet / .csv dosyası
 ```
 
 | Çıktı | Ne işe yarar |
@@ -435,7 +436,8 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 | `aiml-quality init` | Şablonu bulunulan klasöre kopyalar |
 | `aiml-quality init <klasör>` | Şablonu belirtilen klasöre kopyalar (yoksa oluşturur) |
 | `aiml-quality init --force` | Var olan dosyaların üzerine yazar. Bu seçenek olmadan mevcut dosyalar korunur ve uyarı verilir. |
-| `aiml-quality profile <dosya>` | Bir `.parquet` / `.csv` dosyasının profilini `profiling/` klasörüne çıkarır: HTML rapor ve önerilen kurallar |
+| `aiml-quality profile` | Proje klasöründe: `configs/gatekeeper_rules.yaml` içindeki `dataset.path` dosyasının profilini `profiling/` klasörüne çıkarır |
+| `aiml-quality profile <dosya>` | Herhangi bir `.parquet` / `.csv` dosyasının profilini `profiling/` klasörüne çıkarır: HTML rapor ve önerilen kurallar |
 | `aiml-quality profile <dosya> --no-sample` | Aynısı, raporda ilk 10 satır olmadan |
 | `aiml-quality --version` | Sürümü gösterir |
 

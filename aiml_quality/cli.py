@@ -2,7 +2,7 @@
 
 Usage:
     aiml-quality init [TARGET_DIR] [--force]
-    aiml-quality profile DATA_FILE [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
+    aiml-quality profile [DATA_FILE] [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
 """
 
 from __future__ import annotations
@@ -96,7 +96,10 @@ def build_parser() -> argparse.ArgumentParser:
         "profile",
         help="Profile a .parquet / .csv file: an HTML report and suggested Gatekeeper rules.",
     )
-    profile.add_argument("data", help="Data file, e.g. data/processed_data.parquet")
+    profile.add_argument(
+        "data", nargs="?",
+        help="Data file (.parquet / .csv). Default inside a project: dataset.path of configs/gatekeeper_rules.yaml",
+    )
     profile.add_argument("--output-dir", default="profiling", help="Output folder (default: profiling)")
     profile.add_argument("--language", choices=["en", "tr"],
                          help="Report language (default: report.language of configs/gatekeeper_rules.yaml, else en)")
@@ -106,9 +109,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def profile_data(data: str, output_dir: str, language: str | None, rules: bool, sample: bool = True) -> int:
-    from aiml_quality.profiling import run
+def profile_data(data: str | None, output_dir: str, language: str | None, rules: bool, sample: bool = True) -> int:
+    from aiml_quality.profiling import project_dataset, run
 
+    if data is None:
+        dataset = project_dataset()
+        if dataset is None:
+            print(
+                "ERROR: no data file given, and there is no configs/gatekeeper_rules.yaml with dataset.path "
+                "in this folder.\nUsage: aiml-quality profile <file.parquet|csv>  (or run it in a project folder)",
+                file=sys.stderr,
+            )
+            return 1
+        data = str(dataset.relative_to(Path.cwd()) if dataset.is_relative_to(Path.cwd()) else dataset)
+        print(f"Data file           : {data}  (dataset.path in configs/gatekeeper_rules.yaml)")
     try:
         written = run(data, output_dir, language=language, rules=rules, sample=sample)
     except (FileNotFoundError, ValueError) as exc:
