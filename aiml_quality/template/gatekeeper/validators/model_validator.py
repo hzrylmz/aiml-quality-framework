@@ -14,6 +14,7 @@ Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     segment_performance  Performance bound (min_value / max_value) per categorical segment
     leakage              A single column predicting the target suspiciously well (data leakage)
     calibration          Predicted probabilities match observed rates (ECE); binary only
+    production_comparison  The new model is not worse than the one in production
 
 To add a check type: write a function and register it with @ModelValidator.register("type_name").
 
@@ -31,7 +32,7 @@ import numpy as np
 import pandas as pd
 from sklearn import metrics as skm
 
-from gatekeeper.validators.result import ValidationResult
+from gatekeeper.validators.result import NotApplicable, ValidationResult
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
 
@@ -116,9 +117,13 @@ class ModelValidator:
     @property
     def model(self):
         if self._model is None:
-            with self.model_path.open("rb") as f:
-                self._model = pickle.load(f)  # noqa: S301 - trusted source assumed
+            self._model = self.load(self.model_path)
         return self._model
+
+    @staticmethod
+    def load(path: Path):
+        with path.open("rb") as f:
+            return pickle.load(f)  # noqa: S301 - trusted source assumed
 
     def prepare(self, df: pd.DataFrame) -> pd.DataFrame:
         """Drops columns the model does not use (ids, dates, ...); the label is kept."""
@@ -141,16 +146,20 @@ class ModelValidator:
     def features(self, df: pd.DataFrame) -> pd.DataFrame:
         return df.drop(columns=[self.label])
 
+    def predict(self, model, split: str) -> dict[str, np.ndarray]:
+        """Predictions of any model on a split: {'y', 'pred', 'proba'}."""
+        df = self.splits()[0 if split == "train" else 1]
+        X, y = self.features(df), df[self.label].to_numpy()
+        out = {"y": y, "pred": np.asarray(model.predict(X)), "proba": None}
+        if self.task_type != "regression" and hasattr(model, "predict_proba"):
+            proba = np.asarray(model.predict_proba(X))
+            out["proba"] = proba[:, 1] if self.task_type == "binary" else proba
+        return out
+
     def predictions(self, split: str) -> dict[str, np.ndarray]:
-        """split: 'train' | 'test' -> {'y', 'pred', 'proba'}; results are cached."""
+        """split: 'train' | 'test' -> {'y', 'pred', 'proba'} of the model under test; results are cached."""
         if split not in self._pred_cache:
-            df = self.splits()[0 if split == "train" else 1]
-            X, y = self.features(df), df[self.label].to_numpy()
-            out = {"y": y, "pred": np.asarray(self.model.predict(X)), "proba": None}
-            if self.task_type != "regression" and hasattr(self.model, "predict_proba"):
-                proba = np.asarray(self.model.predict_proba(X))
-                out["proba"] = proba[:, 1] if self.task_type == "binary" else proba
-            self._pred_cache[split] = out
+            self._pred_cache[split] = self.predict(self.model, split)
         return self._pred_cache[split]
 
     def score(self, metric: str, y, pred, proba) -> float:
@@ -186,7 +195,10 @@ class ModelValidator:
         fn = self._checks.get(check_type)
         if fn is None:
             raise ValueError(f"Unknown model check type: {check_type!r}. Available: {sorted(self._checks)}")
-        success, message, details = fn(self, **(check_cfg.get("params") or {}))
+        try:
+            success, message, details = fn(self, **(check_cfg.get("params") or {}))
+        except NotApplicable as exc:
+            return ValidationResult(check_cfg["name"], True, check_cfg.get("severity", "NO-GO"), str(exc), skipped=True)
         return ValidationResult(
             name=check_cfg["name"],
             success=bool(success),
@@ -289,7 +301,7 @@ def _segment_performance(
 def _leakage(v: ModelValidator, max_single_feature_auc: float = 0.95):
     """If a single column separates the target almost perfectly, data leakage is suspected."""
     if v.task_type != "binary":
-        return True, "Only applies to binary classification", {}
+        raise NotApplicable("Only applies to binary classification")
     train = v.splits()[0]
     y = train[v.label]
     scores = {}
@@ -315,7 +327,7 @@ def _calibration(v: ModelValidator, max_ece: float = 0.05, bins: int = 10, split
     averaged over equal-width probability bins and weighted by bin size. The bins feed the
     calibration chart in the HTML report."""
     if v.task_type != "binary":
-        return True, "Only applies to binary classification", {}
+        raise NotApplicable("Only applies to binary classification")
     p = v.predictions(split)
     if p["proba"] is None:
         raise ValueError("'calibration' requires the model to implement predict_proba()")
@@ -342,3 +354,37 @@ def _calibration(v: ModelValidator, max_ece: float = 0.05, bins: int = 10, split
     return ece <= max_ece, f"ECE={ece} (max {max_ece})", {
         "ece": ece, "max_ece": max_ece, "split": split, "calibration_bins": rows,
     }
+
+
+@ModelValidator.register("production_comparison")
+def _production_comparison(
+    v: ModelValidator,
+    metrics: list[str],
+    production_model_path: str = "models/production_model.pkl",
+    max_relative_degradation: float = 0.0,
+    split: str = "test",
+):
+    """The new model must not be worse than the model in production on the same data.
+
+    Skipped while there is no production model (first release). After a release,
+    copy the model that went live to production_model_path.
+    """
+    path = v.resolve(production_model_path)
+    if not path.exists():
+        raise NotApplicable(f"No production model at {production_model_path} yet: nothing to compare with")
+    production = v.load(path)
+    new_p, prod_p = v.predictions(split), v.predict(production, split)
+    failures, details = [], {}
+    for metric in metrics:
+        new = v.score(metric, new_p["y"], new_p["pred"], new_p["proba"])
+        old = v.score(metric, prod_p["y"], prod_p["pred"], prod_p["proba"])
+        higher_better = METRICS[metric][2]
+        change = (new - old) / abs(old or 1e-9) * (1 if higher_better else -1)   # > 0 means better
+        details[metric] = {"new": round(new, 4), "production": round(old, 4), "relative_change": round(change, 4)}
+        if -change > max_relative_degradation:
+            failures.append(f"{metric}: new {new:.4f} vs production {old:.4f} ({change:+.1%})")
+    message = "; ".join(failures) if failures else ", ".join(
+        f"{m}: new {d['new']} vs production {d['production']} ({d['relative_change']:+.1%})" for m, d in details.items()
+    )
+    details.update({"production_model_path": production_model_path, "max_relative_degradation": max_relative_degradation})
+    return not failures, message, details

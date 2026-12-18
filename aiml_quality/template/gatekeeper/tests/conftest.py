@@ -60,9 +60,12 @@ def engine(request) -> DecisionEngine:
 
 @pytest.fixture
 def check_result(record_property):
-    """Records a ValidationResult's message and details for the report, then fails the test if it did not pass."""
+    """Records a ValidationResult's message and details for the report, then fails the test if it did not pass.
+    A check that did not apply (e.g. no production model yet) is skipped with its reason."""
 
     def check(result) -> None:
+        if getattr(result, "skipped", False):
+            pytest.skip(result.message)
         record_property("message", result.message)
         record_property("details", result.details)
         assert result.success, result.failure_message()

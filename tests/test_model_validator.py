@@ -81,4 +81,36 @@ def test_calibration_uses_the_positive_class_of_string_labels(data):
 def test_calibration_only_applies_to_binary(data):
     v = make_validator("regression", data.rename(columns={"reg": "y"}), LinearRegression())
     result = v.validate_check({"name": "cal", "type": "calibration"})
-    assert result.success and "Only applies to binary" in result.message
+    assert result.skipped and "Only applies to binary" in result.message
+
+
+def test_production_comparison(data, tmp_path: Path):
+    import pickle
+
+    binary = data.assign(y=(data["x"] + np.random.default_rng(2).normal(scale=0.5, size=len(data)) > 0).astype(int))
+    v = make_validator("binary", binary, LogisticRegression())
+    check = {"name": "prod", "type": "production_comparison",
+             "params": {"metrics": ["roc_auc"], "max_relative_degradation": 0.02,
+                        "production_model_path": str(tmp_path / "production.pkl")}}
+
+    first = v.validate_check(check)                                    # no production model yet
+    assert first.skipped and "No production model" in first.message
+
+    good = LogisticRegression().fit(binary[["x"]], binary["y"])         # as good as the new model
+    pickle.dump(good, open(tmp_path / "production.pkl", "wb"))
+    assert v.validate_check(check).success
+
+    # A new model that is clearly worse than production on the same test data
+    from sklearn.dummy import DummyClassifier
+
+    worse = make_validator("binary", binary, DummyClassifier(strategy="prior"))
+    result = worse.validate_check(check)
+    assert not result.success and "vs production" in result.message
+    assert result.details["roc_auc"]["relative_change"] < -0.02
+
+
+def test_checks_that_do_not_apply_are_skipped(data):
+    v = make_validator("regression", data.rename(columns={"reg": "y"}), LinearRegression())
+    for check_type in ("calibration", "leakage"):
+        result = v.validate_check({"name": "c", "type": check_type})
+        assert result.skipped and "Only applies to binary" in result.message

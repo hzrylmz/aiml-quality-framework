@@ -107,7 +107,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Decision : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 15 passed, 9 skipped in 1.50s =========================
+======================== 15 passed, 10 skipped in 1.50s ========================
 ```
 
 ### 🎬 Try three scenarios
@@ -115,7 +115,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Command | Result |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. There is no model yet, so the model tests are `SKIPPED`. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. All 24 tests run, including the model checks. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. The model checks run too (25 tests); only the comparison with the production model is `SKIPPED` until one exists. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught; the model tests are `SKIPPED` because the data already failed. |
 
 ### 🔭 Try the Watcher
@@ -166,7 +166,7 @@ Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, 
 >
 > | Total | Passed | Failed | Error | Skipped |
 > |---:|---:|---:|---:|---:|
-> | 24 | 8 | 7 | 0 | 9 |
+> | 25 | 8 | 7 | 0 | 10 |
 >
 > ## 🔴 Blocking violations (NO-GO)
 >
@@ -184,7 +184,7 @@ Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, 
 > ## ⏭️ Skipped tests (do not affect the decision)
 >
 > - **test_performance_threshold** (`model_gate`) — data_quality/business_rules has NO-GO failures (customer_id_unique, age_range, …)
-> - … and the other 8 model tests, for the same reason
+> - … and the other 9 model tests, for the same reason
 
 </details>
 
@@ -245,6 +245,7 @@ Additional rules:
 - **SKIPPED** tests do not affect the decision; they are listed as notes in the report.
 - A failed test without a severity is treated as `NO-GO` (fail safe).
 - Errors during test setup (e.g. a missing data file) also count as `NO-GO`.
+- A new model must not be worse than the one in production (`production_comparison`); this check is `SKIPPED` until `models/production_model.pkl` exists.
 - If data quality or business rules have a `NO-GO` failure, the model tests are `SKIPPED` (`model_gate.require_data_go`, on by default). `CONDITIONAL GO` violations do not block them.
 - A **partial run** (`-k`, `-m`, a single file or test, `-x`) is flagged as `PARTIAL RUN` and written to `partial_report.*`, so it never replaces `latest_report.*`.
 
@@ -309,7 +310,7 @@ Tests do only three things: pass the rule to a validator, record the result and 
 1. **Connect your data:** set `dataset.path` in `configs/gatekeeper_rules.yaml` and adjust the column names.
 2. **Add data quality rules:** any [Great Expectations expectation](https://greatexpectations.io/expectations/), written in snake_case in YAML.
 3. **Add business rules:** pandas expressions in YAML, or a Python function registered with `@BusinessValidator.register`.
-4. **Connect your model:** save a scikit-learn compatible model as `models/selected_model.pkl`; the model tests activate automatically. For a regression or multiclass model, start from `configs/examples/`.
+4. **Connect your model:** save a scikit-learn compatible model as `models/selected_model.pkl`; the model tests activate automatically. For a regression or multiclass model, start from `configs/examples/`. After a release, copy the model that went live to `models/production_model.pkl`: the next model must be at least as good.
 5. **Plug it into CI:** run `pytest gatekeeper/tests` and read the `decision` field from `reports/gatekeeper/latest_report.json`.
 
 A quick example. Adding this rule to YAML is all it takes, no code needed:

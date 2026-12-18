@@ -133,7 +133,8 @@ business_rules:
 #    a sklearn Pipeline that includes categorical encoding is recommended.
 #
 #    Check types: performance | train_test_gap | feature_drift |
-#                 label_drift | segment_performance | leakage | calibration
+#                 label_drift | segment_performance | leakage | calibration |
+#                 production_comparison
 #    Metrics: binary     -> accuracy, balanced_accuracy, precision, recall, f1,
 #                           f1_macro, roc_auc, log_loss, brier
 #             multiclass -> the same except brier
@@ -198,4 +199,15 @@ model_gate:
     - name: target_leakage
       type: leakage
       params: { max_single_feature_auc: 0.95 }
+      severity: NO-GO
+
+    - name: not_worse_than_production
+      # Compares the new model with the one in production on the same test data.
+      # SKIPPED until models/production_model.pkl exists: after a release, copy the
+      # model that went live there (cp models/selected_model.pkl models/production_model.pkl).
+      type: production_comparison
+      params:
+        production_model_path: models/production_model.pkl
+        metrics: [roc_auc, accuracy]
+        max_relative_degradation: 0.02     # at most 2% worse than production
       severity: NO-GO

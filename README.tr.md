@@ -109,7 +109,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Karar : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 15 passed, 9 skipped in 1.50s =========================
+======================== 15 passed, 10 skipped in 1.50s ========================
 ```
 
 ### 🎬 Üç senaryoyu deneyin
@@ -117,7 +117,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Komut | Sonuç |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model henüz olmadığı için model testleri `SKIPPED` geçer. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. 24 testin tamamı, model kontrolleri dahil, aktif olarak çalışır. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model kontrolleri de çalışır (25 test); yalnızca canlıdaki modelle karşılaştırma, canlıda bir model olana kadar `SKIPPED` olur. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır; veri zaten kapıdan geçemediği için model testleri `SKIPPED` olur. |
 
 ### 🔭 Watcher'ı deneyin
@@ -168,7 +168,7 @@ aiml-quality profile data/processed_data.parquet      # ya da herhangi bir .parq
 >
 > | Toplam | Başarılı | Başarısız | Hata | Atlanan |
 > |---:|---:|---:|---:|---:|
-> | 24 | 8 | 7 | 0 | 9 |
+> | 25 | 8 | 7 | 0 | 10 |
 >
 > ## 🔴 Engelleyici ihlaller (NO-GO)
 >
@@ -186,7 +186,7 @@ aiml-quality profile data/processed_data.parquet      # ya da herhangi bir .parq
 > ## ⏭️ Atlanan testler (karara etki etmez)
 >
 > - **test_performance_threshold** (`model_gate`): data_quality/business_rules has NO-GO failures (customer_id_unique, age_range, …)
-> - … ve aynı sebeple diğer 8 model testi
+> - … ve aynı sebeple diğer 9 model testi
 
 </details>
 
@@ -247,6 +247,7 @@ Ek kurallar:
 - **SKIPPED** testler kararı etkilemez, raporda not olarak listelenir.
 - Severity değeri tanımsız olan bir test başarısız olursa güvenli tarafta kalınır ve test `NO-GO` sayılır.
 - Hazırlık aşamasında oluşan hatalar da `NO-GO` sayılır (ör. veri dosyası yoksa).
+- Yeni model canlıdaki modelden kötü olmamalıdır (`production_comparison`); bu kontrol `models/production_model.pkl` oluşana kadar `SKIPPED` olur.
 - Veri kalitesi veya iş kurallarında `NO-GO` ihlali varsa model testleri `SKIPPED` olur (`model_gate.require_data_go`, varsayılan olarak açık). `KOŞULLU GO` ihlalleri model testlerini engellemez.
 - **Kısmi koşu** (`-k`, `-m`, tek dosya veya tek test, `-x`) `KISMİ KOŞU` olarak işaretlenir ve `partial_report.*` dosyasına yazılır; `latest_report.*` dosyasının yerini hiçbir zaman almaz.
 
@@ -387,6 +388,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `segment_performance` | Her kategori segmentinde başarı sınırı | `metric: roc_auc`, `min_value: 0.6` veya `metric: mae`, `max_value: 15`, `columns: [region]` |
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
 | `calibration` | Tahmin edilen olasılıklar gözlenen oranlarla örtüşüyor mu (ECE, yalnızca ikili); HTML raporda grafik olarak çizilir | `max_ece: 0.05`, `bins: 10` |
+| `production_comparison` | Yeni model, aynı test verisinde canlıdaki modelden kötü mü? Canlıda model yokken atlanır | `metrics: [roc_auc]`, `max_relative_degradation: 0.02`, `production_model_path` |
 
 Desteklenen metrikler: `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier`, `r2`, `mae`, `rmse`, `mape`.
 
@@ -401,6 +403,8 @@ model_gate:
 ```
 
 **Regresyon ve çok sınıflı modeller.** `task_type` alanını `regression` veya `multiclass` yapın. Hazır örnekler `configs/examples/` klasöründedir: `regression.yaml` (`monthly_charges` tahmini) ve `multiclass.yaml` (`contract_type` tahmini). Denemek için `gatekeeper_rules.yaml` içindeki `model_gate` bölümünü örnekteki blokla değiştirin, ardından `python train_sample_model.py` ve `pytest gatekeeper/tests` çalıştırın. Çok sınıflıda `precision`, `recall` ve `f1` makro ortalamayla, `roc_auc` one-vs-rest olarak hesaplanır. Modele uymayan bir metrik (ör. regresyonda `roc_auc`) anlaşılır bir hatayla reddedilir. `leakage` kontrolü yalnızca ikili sınıflandırmada çalışır.
+
+**Canlıdaki modelle karşılaştırma.** Bir sürüm canlıya çıktıktan sonra o modeli `models/production_model.pkl` olarak kopyalayın (`cp models/selected_model.pkl models/production_model.pkl`). Sonraki her model aynı test verisinde onunla karşılaştırılır; belirtilen paydan (varsayılan %2) fazla kötüyse karar NO-GO olur. Sabit eşikleri geçen ama canlıdakinden kötü olan bir model böylece yakalanır.
 
 Train ve test verisi ayrı dosyalardaysa `model_gate.train_path` ve `model_gate.test_path` alanlarını doldurun. Boş bırakılırsa veri `test_size` ve `random_state` değerlerine göre bölünür.
 

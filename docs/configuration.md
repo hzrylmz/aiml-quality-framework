@@ -169,6 +169,7 @@ model_gate:
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
 | `segment_performance` | Performance bound in every categorical segment | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
+| `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split` |
 | `calibration` | Predicted probabilities match observed rates: Expected Calibration Error over equal-width probability bins (binary only). The HTML report draws it as a calibration chart with the bins as a table. | `max_ece`, `bins` (default 10), `split` |
 
 **Metrics by `task_type`:**
@@ -197,6 +198,22 @@ A metric that does not fit the task type (e.g. `roc_auc` for regression) stops t
       severity: CONDITIONAL GO
 ```
 
+### Comparing with the production model
+
+A model can clear every fixed threshold and still be worse than the one already live. `production_comparison` scores both on the same test data:
+
+```yaml
+    - name: not_worse_than_production
+      type: production_comparison
+      params:
+        production_model_path: models/production_model.pkl
+        metrics: [roc_auc, accuracy]
+        max_relative_degradation: 0.02     # at most 2% worse than production
+      severity: NO-GO
+```
+
+Until `models/production_model.pkl` exists (the first release) the check is `SKIPPED` with that reason. After each release, copy the model that went live there: `cp models/selected_model.pkl models/production_model.pkl`. The report shows each metric for both models and the relative change.
+
 ### Regression and multiclass models
 
 `configs/examples/` has a ready `model_gate` block for each, built on the same sample data:
@@ -210,7 +227,7 @@ To try one, replace the `model_gate` section of `configs/gatekeeper_rules.yaml` 
 
 ### Adding a check type
 
-Write a function in `model_validator.py`, register it, and return `(success, message, details)`:
+Write a function in `model_validator.py`, register it, and return `(success, message, details)`. Raise `NotApplicable("reason")` when the check cannot run in this situation: the test is then `SKIPPED` with that reason instead of passing.
 
 ```python
 @ModelValidator.register("min_positive_rate")

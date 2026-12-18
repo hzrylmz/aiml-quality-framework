@@ -23,7 +23,7 @@ python -m watcher.run_monitoring      # drift report -> reports/watcher/latest_d
 
 1. Put your own data at `data/processed_data.parquet` (or change `dataset.path` in `configs/gatekeeper_rules.yaml`).
 2. Run `aiml-quality profile`, review `profiling/*_suggested_rules.yaml`, and copy the rules you keep into `configs/gatekeeper_rules.yaml`; adjust the thresholds and add your business rules.
-3. Save your trained model as `models/selected_model.pkl` (scikit-learn compatible: `predict` / `predict_proba`). For a regression or multiclass model, start from `configs/examples/`.
+3. Save your trained model as `models/selected_model.pkl` (scikit-learn compatible: `predict` / `predict_proba`). For a regression or multiclass model, start from `configs/examples/`. After a release, copy the live model to `models/production_model.pkl`: later models must not be worse than it.
 4. Run `pytest gatekeeper/tests -v` to get the decision: **GO / CONDITIONAL GO / NO-GO**.
 5. For monitoring, point `configs/watcher_alerts.yaml` at your production data and run `python -m watcher.run_monitoring` on a schedule (exit code `1` = critical alert).
 
