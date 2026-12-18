@@ -326,6 +326,26 @@ alerts:
 
 **Exit codes** for schedulers: `0` = no critical alert, `1` = at least one critical alert, `2` = could not run (missing data, a config error or Evidently not installed). Evidently's usage telemetry is switched off (`DO_NOT_TRACK=1`) while the Watcher runs.
 
+## Upgrading a project
+
+```bash
+aiml-quality upgrade --dry-run     # show what would change
+aiml-quality upgrade               # apply
+```
+
+After `pip install -U aiml-quality-framework`, `aiml-quality upgrade` brings a generated project to the installed version:
+
+| File | What happens |
+|---|---|
+| `configs/*.yaml` (your rules and settings) | Never touched. New settings all have defaults. |
+| A framework file you never changed | Replaced with the new version |
+| A framework file you changed (e.g. custom rules in `business_validator.py`) | Kept; the new version is written next to it as `<file>.new` to merge by hand |
+| A file new in the template | Added |
+
+`--force` replaces the files you changed too and saves your version as `<file>.old`.
+
+"Changed by you" is decided with `.aiml-quality.json`, written by `init` and `upgrade` (commit it). Projects created before 0.4.0 do not have it, so every framework file that differs from the new version is treated as changed: run `--dry-run`, then either merge the `.new` files or use `--force` and compare with the `.old` files.
+
 ## Running in CI
 
 ```yaml

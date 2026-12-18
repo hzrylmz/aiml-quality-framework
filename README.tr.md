@@ -304,7 +304,8 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 ├── create_sample_data.py          # Örnek churn verisi (--inject-errors, --live, --live --drift)
 ├── train_sample_model.py          # Örnek sklearn modeli
 ├── pytest.ini
-└── requirements.txt
+├── requirements.txt
+└── .aiml-quality.json            # aiml-quality upgrade için parmak izleri (commit edin)
 ```
 
 ---
@@ -442,6 +443,7 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 | `aiml-quality init` | Şablonu bulunulan klasöre kopyalar |
 | `aiml-quality init <klasör>` | Şablonu belirtilen klasöre kopyalar (yoksa oluşturur) |
 | `aiml-quality init --force` | Var olan dosyaların üzerine yazar. Bu seçenek olmadan mevcut dosyalar korunur ve uyarı verilir. |
+| `aiml-quality upgrade` | Eski bir sürümle oluşturulmuş projeyi günceller: hiç değiştirmediğiniz framework dosyaları yenilenir, değiştirdikleriniz korunur (yeni sürüm yanına `<dosya>.new` olarak yazılır), `configs/*.yaml` dosyalarına hiç dokunulmaz. `--dry-run` önce planı gösterir. |
 | `aiml-quality profile` | Proje klasöründe: `configs/gatekeeper_rules.yaml` içindeki `dataset.path` dosyasının profilini `profiling/` klasörüne çıkarır |
 | `aiml-quality profile <dosya>` | Herhangi bir `.parquet` / `.csv` dosyasının profilini `profiling/` klasörüne çıkarır: HTML rapor ve önerilen kurallar |
 | `aiml-quality profile models/selected_model.pkl` | `.pkl` / `.pickle` / `.joblib` bir model için model kartı (yalnızca güvendiğiniz modelleri yükleyin) |

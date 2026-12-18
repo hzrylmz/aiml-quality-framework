@@ -10,7 +10,10 @@
 - **Model card:** `aiml-quality profile models/selected_model.pkl` (or `.joblib`) writes `profiling/<name>_model_card.html`: model type, task, expected columns, pipeline with the parameters set, classes, built-in feature importance, a scikit-learn version check, a SHA-256 fingerprint and suggested `model_gate` settings.
 - **Comparison with the production model:** the new `production_comparison` check scores the new model and `models/production_model.pkl` on the same test data and fails when a metric is more than `max_relative_degradation` worse. Included in the default rules; `SKIPPED` until a production model exists.
 - Checks that do not apply are now `SKIPPED` with their reason instead of passing: `calibration` and `leakage` on non-binary models, `production_comparison` without a production model. Custom checks can raise `NotApplicable` for the same.
+- **`aiml-quality upgrade`:** updates a generated project to the installed version. Framework files you never changed are replaced, files you changed are kept with the new version saved as `<file>.new` (`--force`: replaced, yours saved as `<file>.old`), `configs/*.yaml` is never touched, new files are added; `--dry-run` shows the plan. `init` now writes `.aiml-quality.json` with the fingerprints this needs.
 - GitHub Actions moved to their Node.js 24 versions.
+
+**Upgrading from 0.3.0:** `pip install -U aiml-quality-framework`, then in your project `aiml-quality upgrade --dry-run`. Projects from before 0.4.0 have no `.aiml-quality.json`, so changed files are listed as kept: merge the `.new` files, or run `aiml-quality upgrade --force` and compare with the `.old` files. Your `configs/*.yaml` keeps working as it is.
 
 ## 0.3.0
 

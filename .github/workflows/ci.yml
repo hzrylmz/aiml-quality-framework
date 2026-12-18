@@ -39,6 +39,7 @@ jobs:
         run: |
           mkdir demo && cd demo
           aiml-quality init
+          aiml-quality upgrade --dry-run | grep -q "Updated            : 0"   # a fresh project is up to date
 
           python create_sample_data.py
           pytest gatekeeper/tests -q

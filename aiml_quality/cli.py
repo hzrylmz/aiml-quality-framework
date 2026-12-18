@@ -2,6 +2,7 @@
 
 Usage:
     aiml-quality init [TARGET_DIR] [--force]
+    aiml-quality upgrade [PROJECT_DIR] [--dry-run] [--force]
     aiml-quality profile [DATA_FILE | MODEL_FILE] [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
 """
 
@@ -36,6 +37,10 @@ def _iter_template(node, rel: Path = Path()):
             yield child, child_rel, False
 
 
+def _template_files() -> list[tuple[Path, bytes]]:
+    return [(rel, node.read_bytes()) for node, rel, is_dir in _iter_template(_template_root()) if not is_dir]
+
+
 def init_project(target: Path, force: bool = False) -> int:
     template = _template_root()
     if not template.is_dir():
@@ -59,6 +64,12 @@ def init_project(target: Path, force: bool = False) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(node.read_bytes())
         (overwritten if existed else created).append(rel)
+
+    from aiml_quality.upgrade import MANIFEST, sha256, write_manifest
+
+    # Fingerprints of the template files, so that `aiml-quality upgrade` can tell your changes apart
+    if force or not (target / MANIFEST).exists():
+        write_manifest(target, {rel.as_posix(): sha256(content) for rel, content in _template_files()})
 
     print()
     print(f"aiml-quality template created in: {target}")
@@ -92,6 +103,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Overwrite existing files (default: warn and skip).",
     )
+    upgrade = sub.add_parser(
+        "upgrade",
+        help="Update a generated project to this version: files you changed and configs/*.yaml are kept.",
+    )
+    upgrade.add_argument("project", nargs="?", default=".", help="Project directory (default: .)")
+    upgrade.add_argument("--dry-run", action="store_true", help="Only show what would change")
+    upgrade.add_argument("--force", action="store_true",
+                         help="Also replace framework files you changed; your version is saved as <file>.old")
+
     profile = sub.add_parser(
         "profile",
         help="Profile a .parquet / .csv file (HTML report + suggested rules) or a model file (model card).",
@@ -142,10 +162,24 @@ def profile_data(data: str | None, output_dir: str, language: str | None, rules:
     return 0
 
 
+def upgrade_project(project: Path, dry_run: bool, force: bool = False) -> int:
+    from aiml_quality.upgrade import print_plan, upgrade
+
+    project = project.resolve()
+    if not (project / "configs" / "gatekeeper_rules.yaml").exists():
+        print(f"ERROR: {project} is not an aiml-quality project (no configs/gatekeeper_rules.yaml). "
+              "Use 'aiml-quality init' to create one.", file=sys.stderr)
+        return 1
+    print_plan(upgrade(project, _template_files(), dry_run=dry_run, force=force), project, dry_run)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "init":
         return init_project(Path(args.target), force=args.force)
+    if args.command == "upgrade":
+        return upgrade_project(Path(args.project), dry_run=args.dry_run, force=args.force)
     if args.command == "profile":
         return profile_data(args.data, args.output_dir, args.language, rules=not args.no_rules,
                             sample=not args.no_sample)

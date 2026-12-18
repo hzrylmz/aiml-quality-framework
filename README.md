@@ -302,7 +302,8 @@ Tests do only three things: pass the rule to a validator, record the result and 
 ├── create_sample_data.py          # Sample churn data (--inject-errors, --live, --live --drift)
 ├── train_sample_model.py          # Sample sklearn model
 ├── pytest.ini
-└── requirements.txt
+├── requirements.txt
+└── .aiml-quality.json            # fingerprints used by aiml-quality upgrade (commit it)
 ```
 
 ---
@@ -336,6 +337,7 @@ data_quality:
 | `aiml-quality init` | Copies the template into the current directory |
 | `aiml-quality init <dir>` | Copies the template into the given directory (created if missing) |
 | `aiml-quality init --force` | Overwrites existing files. Without this flag, existing files are kept and a warning is shown. |
+| `aiml-quality upgrade` | Updates a project created with an older version: framework files you never changed are replaced, files you changed are kept (the new version is saved next to them as `<file>.new`), `configs/*.yaml` is never touched. `--dry-run` shows the plan first. |
 | `aiml-quality profile` | Inside a project: profiles `dataset.path` of `configs/gatekeeper_rules.yaml` into `profiling/` |
 | `aiml-quality profile <file>` | Profiles any `.parquet` / `.csv` file into `profiling/`: an HTML report and suggested rules |
 | `aiml-quality profile models/selected_model.pkl` | A model card for a `.pkl` / `.pickle` / `.joblib` model (load only models you trust) |

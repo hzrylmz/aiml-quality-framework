@@ -20,4 +20,8 @@ reports/watcher/*
 # Data profiles (aiml-quality profile): contain statistics and sample rows of the data
 profiling/
 
+# Merge leftovers of aiml-quality upgrade
+*.new
+*.old
+
 .DS_Store
