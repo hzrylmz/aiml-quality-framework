@@ -269,6 +269,18 @@ Profiles one `.parquet` or `.csv` file. Without a path, inside a project, it pro
 
 **Review before use.** The rules describe the data as it is today, including any errors it already has: a wrong value today becomes an allowed value. They are never applied automatically. Most are suggested as `CONDITIONAL GO`; schema, row count, identifiers and binary codes as `NO-GO`. Business rules (relations between columns, domain limits) cannot be read from data.
 
+### Model card
+
+`aiml-quality profile models/selected_model.pkl` (also `.pickle`, `.joblib`) writes `profiling/<name>_model_card.html`:
+
+- the model type and task (binary, multiclass or regression), its expected input columns and classes;
+- the pipeline steps, each with only the parameters that differ from the defaults;
+- what the model relies on: its built-in `feature_importances_`, or its absolute `coef_` normalised to sum to 1 (a quick view, not a causal explanation);
+- a warning when the scikit-learn version it was trained with differs from the installed one, or when it was trained without column names;
+- the file's SHA-256 fingerprint, and suggested `model_gate` settings (`task_type`, `cat_features`).
+
+The model is loaded with pickle, which can execute code: only inspect models you trust.
+
 **Privacy.** The report contains the first 10 rows (`--no-sample` leaves them out) and, in its charts, category values. Treat it like the data itself.
 
 ## Watcher (drift monitoring)

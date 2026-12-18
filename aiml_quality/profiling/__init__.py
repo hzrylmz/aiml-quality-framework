@@ -11,7 +11,7 @@ from aiml_quality.profiling.stats import DataProfile, profile, profile_file
 from aiml_quality.profiling.suggest import Suggestion, suggest, to_yaml
 
 __all__ = ["DataProfile", "Suggestion", "profile", "profile_file", "suggest", "to_yaml", "render", "run",
-           "project_language", "project_dataset"]
+           "project_language", "project_dataset", "is_model_file"]
 
 RULES_FILE = Path("configs") / "gatekeeper_rules.yaml"
 
@@ -37,10 +37,26 @@ def project_dataset(cwd: Path | None = None) -> Path | None:
     return (cwd or Path.cwd()) / path if path else None
 
 
+def is_model_file(path: str | Path) -> bool:
+    from aiml_quality.profiling.model_card import MODEL_SUFFIXES
+
+    return Path(path).suffix.lower() in MODEL_SUFFIXES
+
+
 def run(path: str | Path, output_dir: str | Path = "profiling", language: str | None = None,
         rules: bool = True, sample: bool = True) -> dict[str, Path]:
-    """Profiles one .parquet / .csv file; returns {"html": ..., "rules": ...} paths."""
+    """Profiles one .parquet / .csv file ({"html", "rules"}), or writes a model card for a
+    .pkl / .pickle / .joblib model ({"html"})."""
     path = Path(path)
+    if is_model_file(path):
+        from aiml_quality.profiling.model_card import inspect_model, render_model_card
+
+        card = inspect_model(path)
+        out = Path(output_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        html = out / f"{path.stem}_model_card.html"
+        html.write_text(render_model_card(card, language or project_language()), encoding="utf-8")
+        return {"html": html}
     result = profile_file(path)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)

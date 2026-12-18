@@ -7,6 +7,7 @@
 - Without a path, inside a project, it profiles `dataset.path` of `configs/gatekeeper_rules.yaml`.
 - Options: `--output-dir`, `--language en|tr` (default: the project's `report.language`), `--no-rules`, `--no-sample` (leaves the first 10 rows out, for personal data).
 - Generated projects git-ignore `profiling/`.
+- **Model card:** `aiml-quality profile models/selected_model.pkl` (or `.joblib`) writes `profiling/<name>_model_card.html`: model type, task, expected columns, pipeline with the parameters set, classes, built-in feature importance, a scikit-learn version check, a SHA-256 fingerprint and suggested `model_gate` settings.
 - **Comparison with the production model:** the new `production_comparison` check scores the new model and `models/production_model.pkl` on the same test data and fails when a metric is more than `max_relative_degradation` worse. Included in the default rules; `SKIPPED` until a production model exists.
 - Checks that do not apply are now `SKIPPED` with their reason instead of passing: `calibration` and `leakage` on non-binary models, `production_comparison` without a production model. Custom checks can raise `NotApplicable` for the same.
 - GitHub Actions moved to their Node.js 24 versions.

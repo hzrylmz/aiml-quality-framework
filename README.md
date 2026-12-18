@@ -136,11 +136,13 @@ Starting with a new dataset? Profile it first:
 ```bash
 aiml-quality profile                                  # inside a project: profiles dataset.path
 aiml-quality profile data/processed_data.parquet      # or any .parquet / .csv file
+aiml-quality profile models/selected_model.pkl        # a model card for a .pkl / .joblib model
 ```
 
 | Output | What it is |
 |---|---|
 | `profiling/processed_data_profile.html` | Every column at a glance: types, missing values, distributions with hover details, statistics, and alerts such as duplicate IDs, rare categories or future dates. Same look as the decision report. |
+| `profiling/selected_model_model_card.html` | For a model: its type, task, expected columns, pipeline with the parameters you set, classes, what it relies on (built-in feature importance), a scikit-learn version check, a SHA-256 fingerprint and suggested `model_gate` settings. |
 | `profiling/processed_data_suggested_rules.yaml` | Ready-to-review Gatekeeper rules (schema, missing values, uniqueness, allowed values, ranges, future dates) in the format of `gatekeeper_rules.yaml`. |
 
 The suggested rules describe the data **as it is today, including any errors it already has**, so they are never applied automatically: review them, then copy what you keep. Business rules cannot be read from data and stay yours to write. The report includes the first 10 rows; use `--no-sample` for personal data.
@@ -336,6 +338,7 @@ data_quality:
 | `aiml-quality init --force` | Overwrites existing files. Without this flag, existing files are kept and a warning is shown. |
 | `aiml-quality profile` | Inside a project: profiles `dataset.path` of `configs/gatekeeper_rules.yaml` into `profiling/` |
 | `aiml-quality profile <file>` | Profiles any `.parquet` / `.csv` file into `profiling/`: an HTML report and suggested rules |
+| `aiml-quality profile models/selected_model.pkl` | A model card for a `.pkl` / `.pickle` / `.joblib` model (load only models you trust) |
 | `aiml-quality profile <file> --no-sample` | The same, without the first 10 rows in the report |
 | `aiml-quality --version` | Shows the version |
 

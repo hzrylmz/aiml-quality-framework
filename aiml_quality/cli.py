@@ -2,7 +2,7 @@
 
 Usage:
     aiml-quality init [TARGET_DIR] [--force]
-    aiml-quality profile [DATA_FILE] [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
+    aiml-quality profile [DATA_FILE | MODEL_FILE] [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
 """
 
 from __future__ import annotations
@@ -94,11 +94,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     profile = sub.add_parser(
         "profile",
-        help="Profile a .parquet / .csv file: an HTML report and suggested Gatekeeper rules.",
+        help="Profile a .parquet / .csv file (HTML report + suggested rules) or a model file (model card).",
     )
     profile.add_argument(
         "data", nargs="?",
-        help="Data file (.parquet / .csv). Default inside a project: dataset.path of configs/gatekeeper_rules.yaml",
+        help="Data file (.parquet / .csv) or model file (.pkl / .pickle / .joblib). "
+        "Default inside a project: dataset.path of configs/gatekeeper_rules.yaml",
     )
     profile.add_argument("--output-dir", default="profiling", help="Output folder (default: profiling)")
     profile.add_argument("--language", choices=["en", "tr"],
@@ -110,7 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def profile_data(data: str | None, output_dir: str, language: str | None, rules: bool, sample: bool = True) -> int:
-    from aiml_quality.profiling import project_dataset, run
+    from aiml_quality.profiling import is_model_file, project_dataset, run
 
     if data is None:
         dataset = project_dataset()
@@ -123,11 +124,16 @@ def profile_data(data: str | None, output_dir: str, language: str | None, rules:
             return 1
         data = str(dataset.relative_to(Path.cwd()) if dataset.is_relative_to(Path.cwd()) else dataset)
         print(f"Data file           : {data}  (dataset.path in configs/gatekeeper_rules.yaml)")
+    if is_model_file(data):
+        print("NOTE: the model is loaded with pickle, which can execute code: only inspect models you trust.")
     try:
         written = run(data, output_dir, language=language, rules=rules, sample=sample)
     except (FileNotFoundError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+    if is_model_file(data):
+        print(f"Model card written  : {written['html']}")
+        return 0
     print(f"Profile written     : {written['html']}")
     if "rules" in written:
         print(f"Suggested rules     : {written['rules']}")

@@ -138,11 +138,13 @@ Yeni bir veri setiyle mi başlıyorsunuz? Önce profilini çıkarın:
 ```bash
 aiml-quality profile                                  # proje klasöründe: dataset.path dosyasının profilini çıkarır
 aiml-quality profile data/processed_data.parquet      # ya da herhangi bir .parquet / .csv dosyası
+aiml-quality profile models/selected_model.pkl        # .pkl / .joblib bir model için model kartı
 ```
 
 | Çıktı | Ne işe yarar |
 |---|---|
 | `profiling/processed_data_profile.html` | Her kolon tek bakışta: tipler, eksik değerler, üzerine gelince ayrıntı gösteren dağılım grafikleri, istatistikler ve tekrar eden ID, seyrek kategori, gelecek tarih gibi uyarılar. Karar raporuyla aynı görünümdedir. |
+| `profiling/selected_model_model_card.html` | Bir model için: tipi, görevi, beklediği kolonlar, ayarlanan parametreleriyle pipeline, sınıflar, neye dayandığı (modelin kendi özellik önemi), scikit-learn sürüm kontrolü, SHA-256 parmak izi ve önerilen `model_gate` ayarları. |
 | `profiling/processed_data_suggested_rules.yaml` | Gözden geçirilmeye hazır Gatekeeper kuralları (şema, eksik değer, benzersizlik, izinli değerler, aralıklar, gelecek tarihler), `gatekeeper_rules.yaml` formatında. |
 
 Önerilen kurallar verinin **bugünkü hâlini, içindeki olası hatalarla birlikte** anlatır; bu yüzden hiçbir zaman otomatik uygulanmaz: gözden geçirip tuttuklarınızı kopyalayın. İş kuralları veriden çıkarılamaz, onları siz yazarsınız. Rapor ilk 10 satırı da içerir; kişisel veride `--no-sample` kullanın. Rapor dili projedeki `report.language` ayarını izler (`--language tr` ile de seçilebilir).
@@ -442,6 +444,7 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 | `aiml-quality init --force` | Var olan dosyaların üzerine yazar. Bu seçenek olmadan mevcut dosyalar korunur ve uyarı verilir. |
 | `aiml-quality profile` | Proje klasöründe: `configs/gatekeeper_rules.yaml` içindeki `dataset.path` dosyasının profilini `profiling/` klasörüne çıkarır |
 | `aiml-quality profile <dosya>` | Herhangi bir `.parquet` / `.csv` dosyasının profilini `profiling/` klasörüne çıkarır: HTML rapor ve önerilen kurallar |
+| `aiml-quality profile models/selected_model.pkl` | `.pkl` / `.pickle` / `.joblib` bir model için model kartı (yalnızca güvendiğiniz modelleri yükleyin) |
 | `aiml-quality profile <dosya> --no-sample` | Aynısı, raporda ilk 10 satır olmadan |
 | `aiml-quality --version` | Sürümü gösterir |
 

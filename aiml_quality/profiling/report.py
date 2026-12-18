@@ -203,6 +203,7 @@ JS = """
   const chips = [...document.querySelectorAll('.colfilters .chip')];
   const search = document.getElementById('c-search');
   const empty = document.getElementById('c-empty');
+  if (!search) return;                       // pages without column filters (model card)
   let filter = 'all';
   function apply() {
     const q = search.value.trim().toLowerCase();
