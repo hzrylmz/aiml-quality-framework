@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aiml-quality-framework"
-version = "0.3.0"
-description = "CLI that scaffolds a pytest-based AI/ML quality gate (Gatekeeper) and post-production monitoring (Watcher) template with GO / CONDITIONAL GO / NO-GO decisions."
+version = "0.4.0"
+description = "CLI that scaffolds a pytest-based AI/ML quality gate (Gatekeeper) and post-production monitoring (Watcher) template with GO / CONDITIONAL GO / NO-GO decisions, and profiles data with suggested rules."
 readme = "README.md"
 requires-python = ">=3.10,<3.15"
 license = "MIT"

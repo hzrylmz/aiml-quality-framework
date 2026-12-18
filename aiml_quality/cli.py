@@ -2,6 +2,7 @@
 
 Usage:
     aiml-quality init [TARGET_DIR] [--force]
+    aiml-quality profile DATA_FILE [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
 """
 
 from __future__ import annotations
@@ -79,7 +80,7 @@ def init_project(target: Path, force: bool = False) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aiml-quality",
-        description="Scaffolds an AI/ML Gatekeeper & Watcher test automation template.",
+        description="Scaffolds an AI/ML Gatekeeper & Watcher test automation template and profiles data.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -91,13 +92,43 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Overwrite existing files (default: warn and skip).",
     )
+    profile = sub.add_parser(
+        "profile",
+        help="Profile a .parquet / .csv file: an HTML report and suggested Gatekeeper rules.",
+    )
+    profile.add_argument("data", help="Data file, e.g. data/processed_data.parquet")
+    profile.add_argument("--output-dir", default="profiling", help="Output folder (default: profiling)")
+    profile.add_argument("--language", choices=["en", "tr"],
+                         help="Report language (default: report.language of configs/gatekeeper_rules.yaml, else en)")
+    profile.add_argument("--no-rules", action="store_true", help="Do not write suggested rules")
+    profile.add_argument("--no-sample", action="store_true",
+                         help="Leave the first 10 rows out of the report (e.g. for personal data)")
     return parser
+
+
+def profile_data(data: str, output_dir: str, language: str | None, rules: bool, sample: bool = True) -> int:
+    from aiml_quality.profiling import run
+
+    try:
+        written = run(data, output_dir, language=language, rules=rules, sample=sample)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print(f"Profile written     : {written['html']}")
+    if "rules" in written:
+        print(f"Suggested rules     : {written['rules']}")
+        print("  Review them before copying into configs/gatekeeper_rules.yaml:")
+        print("  they describe today's data, including any errors it already has.")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "init":
         return init_project(Path(args.target), force=args.force)
+    if args.command == "profile":
+        return profile_data(args.data, args.output_dir, args.language, rules=not args.no_rules,
+                            sample=not args.no_sample)
     return 1
 
 

@@ -131,6 +131,25 @@ Canlıya çıktıktan sonra Watcher, canlı veriyi eğitim verisiyle karşılaş
 
 Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar `latest_alerts.json` dosyasına yazılır. Zamanlanmış bir iş olarak çalıştırın (cron, Airflow, Azure ML, GitHub Actions); çıkış kodu `1` kritik alarm demektir.
 
+### 🔍 Verinizin profilini çıkarın
+
+Yeni bir veri setiyle mi başlıyorsunuz? Önce profilini çıkarın:
+
+```bash
+aiml-quality profile data/processed_data.parquet      # .parquet veya .csv
+```
+
+| Çıktı | Ne işe yarar |
+|---|---|
+| `profiling/processed_data_profile.html` | Her kolon tek bakışta: tipler, eksik değerler, üzerine gelince ayrıntı gösteren dağılım grafikleri, istatistikler ve tekrar eden ID, seyrek kategori, gelecek tarih gibi uyarılar. Karar raporuyla aynı görünümdedir. |
+| `profiling/processed_data_suggested_rules.yaml` | Gözden geçirilmeye hazır Gatekeeper kuralları (şema, eksik değer, benzersizlik, izinli değerler, aralıklar, gelecek tarihler), `gatekeeper_rules.yaml` formatında. |
+
+Önerilen kurallar verinin **bugünkü hâlini, içindeki olası hatalarla birlikte** anlatır; bu yüzden hiçbir zaman otomatik uygulanmaz: gözden geçirip tuttuklarınızı kopyalayın. İş kuralları veriden çıkarılamaz, onları siz yazarsınız. Rapor ilk 10 satırı da içerir; kişisel veride `--no-sample` kullanın. Rapor dili projedeki `report.language` ayarını izler (`--language tr` ile de seçilebilir).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/profile-preview.png" alt="Veri profili önizlemesi" width="85%">
+</p>
+
 ### 📊 HTML rapor
 
 `reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, son çalıştırmalar, ilgilenilmesi gerekenler, modelin kalibrasyon grafiği ve filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
@@ -277,6 +296,7 @@ Testler yalnızca şu üç şeyi yapar: kuralı validator'a verir, sonucu kayded
 ├── models/                        # selected_model.pkl
 ├── reports/gatekeeper/            # 📄 latest_report.html / .json (her çalıştırmada üzerine yazılır)
 ├── reports/watcher/               # 📄 latest_drift_report.html / latest_alerts.json
+├── profiling/                     # 🔍 aiml-quality profile çıktısı (git'e girmez)
 ├── create_sample_data.py          # Örnek churn verisi (--inject-errors, --live, --live --drift)
 ├── train_sample_model.py          # Örnek sklearn modeli
 ├── pytest.ini
@@ -415,6 +435,8 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 | `aiml-quality init` | Şablonu bulunulan klasöre kopyalar |
 | `aiml-quality init <klasör>` | Şablonu belirtilen klasöre kopyalar (yoksa oluşturur) |
 | `aiml-quality init --force` | Var olan dosyaların üzerine yazar. Bu seçenek olmadan mevcut dosyalar korunur ve uyarı verilir. |
+| `aiml-quality profile <dosya>` | Bir `.parquet` / `.csv` dosyasının profilini `profiling/` klasörüne çıkarır: HTML rapor ve önerilen kurallar |
+| `aiml-quality profile <dosya> --no-sample` | Aynısı, raporda ilk 10 satır olmadan |
 | `aiml-quality --version` | Sürümü gösterir |
 
 ### 📦 Kurulum seçenekleri
@@ -433,6 +455,7 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 - [x] Filtreli ve çalıştırma geçmişli bağımsız HTML rapor
 - [x] `aiml-quality init` CLI
 - [x] İngilizce ve Türkçe raporlar
+- [x] Önerilen Gatekeeper kurallarıyla veri profili
 - [x] Watcher: Evidently AI ile drift raporu ve alarm eşikleri
 - [ ] Watcher: Teams / e-posta bildirimleri
 - [x] Gatekeeper: Kalibrasyon kontrolü ve grafiği

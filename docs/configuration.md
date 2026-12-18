@@ -219,6 +219,41 @@ def _min_positive_rate(v, min_rate: float):
     return rate >= min_rate, f"positive rate={rate:.3f}", {"rate": rate}
 ```
 
+## Data profiling
+
+```bash
+aiml-quality profile data/processed_data.parquet [--output-dir profiling] [--language en|tr] [--no-rules] [--no-sample]
+```
+
+Profiles one `.parquet` or `.csv` file and writes two files to `profiling/` (git-ignored in generated projects):
+
+- **`<name>_profile.html`**: a self-contained report in the style of the decision report. Summary tiles, column types, alerts, missing values, and a card per column with its statistics and a chart: a histogram with the median for numbers and dates, frequency bars for categories, the duplicated values for an identifier. Every chart has hover details and a table view. The report language follows `report.language` in `configs/gatekeeper_rules.yaml` when run inside a project, else English.
+- **`<name>_suggested_rules.yaml`**: Gatekeeper rules in the format of `gatekeeper_rules.yaml`, each with a comment saying why it was suggested.
+
+| Alert | When |
+|---|---|
+| Duplicate IDs | almost every value is unique (98% or more), but some repeat |
+| Missing | 5% or more of a column is missing |
+| Rare values | a category is seen in fewer than 2% of the rows (often a typo or an invalid code) |
+| Future dates | a date column has dates after today |
+| Constant, high cardinality, skewed, zeros, outliers | the usual distribution checks |
+| Duplicates | identical rows |
+
+| Suggested rule | When |
+|---|---|
+| `row_count_min` | always: about half of today's rows |
+| `schema_required_columns` | always: today's columns must be present, extra columns are allowed |
+| `<col>_not_null` | no missing values today (`NO-GO` for identifiers) |
+| `<col>_mostly_present` | up to 20% missing today; `mostly` is set a little below today's share |
+| `<col>_unique` | identifiers (`NO-GO`); a note when today's data already has duplicates |
+| `<col>_allowed_values` | categories (up to 20) and small integer codes such as a 0/1 target; rare values get a note |
+| `<col>_range` | numbers: today's range widened by 10% and rounded (never below 0 for non-negative columns) |
+| `no_future_dates` (business rule) | date columns with no future dates today |
+
+**Review before use.** The rules describe the data as it is today, including any errors it already has: a wrong value today becomes an allowed value. They are never applied automatically. Most are suggested as `CONDITIONAL GO`; schema, row count, identifiers and binary codes as `NO-GO`. Business rules (relations between columns, domain limits) cannot be read from data.
+
+**Privacy.** The report contains the first 10 rows (`--no-sample` leaves them out) and, in its charts, category values. Treat it like the data itself.
+
 ## Watcher (drift monitoring)
 
 `configs/watcher_alerts.yaml` drives the Watcher. It needs the watcher extra (`pip install "aiml-quality-framework[watcher]"`, which installs Evidently and `pandas<3`, because Evidently 0.7 does not support pandas 3 yet).

@@ -5,6 +5,7 @@ This project was created with `aiml-quality init`.
 ## Quick start
 
 ```bash
+aiml-quality profile data/processed_data.parquet   # (new data) profile + suggested rules -> profiling/
 python create_sample_data.py          # sample data (data/processed_data.parquet)
 pytest gatekeeper/tests -v            # quality gate -> reports/gatekeeper/latest_report.html
 python train_sample_model.py          # (optional) sample model -> model tests activate
@@ -21,7 +22,7 @@ python -m watcher.run_monitoring      # drift report -> reports/watcher/latest_d
 ## Adapting it to your project
 
 1. Put your own data at `data/processed_data.parquet` (or change `dataset.path` in `configs/gatekeeper_rules.yaml`).
-2. Adjust the column names and thresholds in `configs/gatekeeper_rules.yaml` to match your data.
+2. Run `aiml-quality profile data/processed_data.parquet`, review `profiling/*_suggested_rules.yaml`, and copy the rules you keep into `configs/gatekeeper_rules.yaml`; adjust the thresholds and add your business rules.
 3. Save your trained model as `models/selected_model.pkl` (scikit-learn compatible: `predict` / `predict_proba`). For a regression or multiclass model, start from `configs/examples/`.
 4. Run `pytest gatekeeper/tests -v` to get the decision: **GO / CONDITIONAL GO / NO-GO**.
 5. For monitoring, point `configs/watcher_alerts.yaml` at your production data and run `python -m watcher.run_monitoring` on a schedule (exit code `1` = critical alert).

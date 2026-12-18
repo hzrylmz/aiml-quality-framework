@@ -17,4 +17,7 @@ reports/gatekeeper/*
 reports/watcher/*
 !reports/watcher/.gitkeep
 
+# Data profiles (aiml-quality profile): contain statistics and sample rows of the data
+profiling/
+
 .DS_Store

@@ -129,6 +129,25 @@ After going live, the Watcher compares production data with the training data. I
 
 Evidently's drift report is written to `reports/watcher/latest_drift_report.html`, the alerts to `latest_alerts.json`. Run it on a schedule (cron, Airflow, Azure ML, GitHub Actions); exit code `1` means a critical alert.
 
+### 🔍 Profile your data
+
+Starting with a new dataset? Profile it first:
+
+```bash
+aiml-quality profile data/processed_data.parquet      # .parquet or .csv
+```
+
+| Output | What it is |
+|---|---|
+| `profiling/processed_data_profile.html` | Every column at a glance: types, missing values, distributions with hover details, statistics, and alerts such as duplicate IDs, rare categories or future dates. Same look as the decision report. |
+| `profiling/processed_data_suggested_rules.yaml` | Ready-to-review Gatekeeper rules (schema, missing values, uniqueness, allowed values, ranges, future dates) in the format of `gatekeeper_rules.yaml`. |
+
+The suggested rules describe the data **as it is today, including any errors it already has**, so they are never applied automatically: review them, then copy what you keep. Business rules cannot be read from data and stay yours to write. The report includes the first 10 rows; use `--no-sample` for personal data.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/profile-preview.png" alt="Data profile preview" width="85%">
+</p>
+
 ### 📊 The HTML report
 
 Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, recent runs, what needs attention, the model's calibration chart, and every check with filters, search and expandable details. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
@@ -275,6 +294,7 @@ Tests do only three things: pass the rule to a validator, record the result and 
 ├── models/                        # selected_model.pkl
 ├── reports/gatekeeper/            # 📄 latest_report.html / .json (overwritten each run)
 ├── reports/watcher/               # 📄 latest_drift_report.html / latest_alerts.json
+├── profiling/                     # 🔍 aiml-quality profile output (git-ignored)
 ├── create_sample_data.py          # Sample churn data (--inject-errors, --live, --live --drift)
 ├── train_sample_model.py          # Sample sklearn model
 ├── pytest.ini
@@ -312,6 +332,8 @@ data_quality:
 | `aiml-quality init` | Copies the template into the current directory |
 | `aiml-quality init <dir>` | Copies the template into the given directory (created if missing) |
 | `aiml-quality init --force` | Overwrites existing files. Without this flag, existing files are kept and a warning is shown. |
+| `aiml-quality profile <file>` | Profiles a `.parquet` / `.csv` file into `profiling/`: an HTML report and suggested rules |
+| `aiml-quality profile <file> --no-sample` | The same, without the first 10 rows in the report |
 | `aiml-quality --version` | Shows the version |
 
 ### 📦 Installation options
@@ -330,6 +352,7 @@ data_quality:
 - [x] Self-contained HTML report with filters and run history
 - [x] `aiml-quality init` CLI
 - [x] English and Turkish reports
+- [x] Data profiling with suggested Gatekeeper rules
 - [x] Watcher: drift reports and alert thresholds with Evidently AI
 - [ ] Watcher: Teams / email notifications
 - [x] Gatekeeper: calibration check and chart

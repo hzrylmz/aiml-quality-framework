@@ -1,3 +1,3 @@
 """aiml-quality-framework: scaffolds an AI/ML quality gate (Gatekeeper) and monitoring (Watcher) template."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

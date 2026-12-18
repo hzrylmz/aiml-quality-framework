@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- **Data profiling:** `aiml-quality profile <file.parquet|csv>` writes a self-contained HTML profile and suggested Gatekeeper rules to `profiling/`. The report uses the decision report's look: summary tiles, column types, alerts (duplicate IDs, missing values, rare categories, future dates, …), missing values, and a card per column with statistics and a chart (histograms with the median, frequency bars, duplicated IDs), with hover details, a table view, light / dark themes and English / Turkish text. No new dependency: pandas and numpy only.
+- **Suggested rules** (`<name>_suggested_rules.yaml`): schema, row count, missing values, uniqueness, allowed values, ranges and future dates, each with the reason it was suggested. They are never applied automatically. Tested to give GO on the data they come from and to catch the sample data's injected errors.
+- Options: `--output-dir`, `--language en|tr` (default: the project's `report.language`), `--no-rules`, `--no-sample` (leaves the first 10 rows out, for personal data).
+- Generated projects git-ignore `profiling/`.
+
 ## 0.3.0
 
 - **Model tests wait for the data:** if `data_quality` or `business_rules` has a `NO-GO` failure, the model tests are `SKIPPED` with the failing rule names as the reason. `CONDITIONAL GO` violations do not block them, and the decision is unchanged. Controlled by `model_gate.require_data_go` (default `true`).
