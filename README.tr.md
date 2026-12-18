@@ -66,7 +66,7 @@ Great Expectations v1.x ile şema, null, benzersizlik ve aralık kontrolleri yap
 <td valign="top">
 
 ### 🤖 Model kapısı
-Performans eşikleri, kalibrasyon (raporda grafikle), overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir; ikili, çok sınıflı ve regresyon modelleri desteklenir. Model yoksa bu testler otomatik atlanır.
+Performans eşikleri, canlıdaki modelle karşılaştırma, kalibrasyon (raporda grafikle), overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir; ikili, çok sınıflı ve regresyon modelleri desteklenir. Model yoksa bu testler otomatik atlanır.
 
 </td>
 <td valign="top">
@@ -470,7 +470,10 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 - [x] Watcher: Evidently AI ile drift raporu ve alarm eşikleri
 - [ ] Watcher: Teams / e-posta bildirimleri
 - [x] Gatekeeper: Kalibrasyon kontrolü ve grafiği
-- [ ] Gatekeeper: Model açıklanabilirlik (özellik önemi / SHAP)
+- [x] Gatekeeper: Canlıdaki modelle karşılaştırma
+- [x] Modelin kendi özellik önemini gösteren model kartı
+- [x] Mevcut projeler için `aiml-quality upgrade`
+- [ ] Gatekeeper: Modelden bağımsız açıklanabilirlik (permutation importance / SHAP)
 - [x] Regresyon ve çok sınıflı modeller için örnek konfigürasyonlar
 
 ## 🛠️ Geliştirme

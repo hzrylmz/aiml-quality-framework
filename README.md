@@ -66,7 +66,7 @@ Schema, null, uniqueness and range checks with Great Expectations v1.x. No persi
 <td valign="top">
 
 ### 🤖 Model gate
-Performance thresholds, calibration (with a chart in the report), overfitting, PSI drift, segment performance and data leakage, for binary, multiclass and regression models. Skipped automatically until a model exists.
+Performance thresholds, comparison with the production model, calibration (with a chart in the report), overfitting, PSI drift, segment performance and data leakage, for binary, multiclass and regression models. Skipped automatically until a model exists.
 
 </td>
 <td valign="top">
@@ -364,7 +364,10 @@ data_quality:
 - [x] Watcher: drift reports and alert thresholds with Evidently AI
 - [ ] Watcher: Teams / email notifications
 - [x] Gatekeeper: calibration check and chart
-- [ ] Gatekeeper: model explainability (feature importance / SHAP)
+- [x] Gatekeeper: comparison with the production model
+- [x] Model card with the model's built-in feature importance
+- [x] `aiml-quality upgrade` for existing projects
+- [ ] Gatekeeper: model-agnostic explainability (permutation importance / SHAP)
 - [x] Example configurations for regression and multiclass models
 
 ## 🛠️ Development
