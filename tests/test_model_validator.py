@@ -293,3 +293,60 @@ def test_overlap_matches_int_and_float_ids(tmp_path: Path):
                             "train_path": str(tmp_path / "train.parquet"), "test_path": str(tmp_path / "test.parquet")})
         result = v.validate_check({"name": "o", "type": "train_test_overlap", "params": {"id_columns": ["id"]}})
         assert not result.success and result.details["overlapping_rows"] == 1, (dtype, result.message)
+
+
+# ---------------------------------------------------------------- time-based split and periods
+from gatekeeper.validators.model_validator import split_data  # noqa: E402
+
+
+def dated(n: int = 600) -> pd.DataFrame:
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame({"date": pd.Timestamp("2026-01-01") + pd.to_timedelta(rng.integers(0, 180, n), unit="D"),
+                       "x": rng.normal(size=n)})
+    return df.assign(y=(df["x"] + rng.normal(scale=0.5, size=n) > 0).astype(int))
+
+
+def test_split_by_time():
+    df = dated()
+    random_train, random_test = split_data(df, {"test_size": 0.3, "random_state": 42})
+    assert random_test.equals(df.sample(frac=0.3, random_state=42))        # unchanged without time_column
+
+    train, test = split_data(df, {"test_size": 0.3, "time_column": "date"})
+    assert train["date"].max() < test["date"].min()                        # the past trains, the future tests
+    assert len(train) + len(test) == len(df) and 0.25 < len(test) / len(df) < 0.35
+
+    with pytest.raises(ValueError, match="missing or invalid dates"):
+        split_data(df.assign(date=df["date"].where(df.index > 0)), {"time_column": "date"})
+    with pytest.raises(ValueError, match="too few distinct dates"):
+        split_data(df.assign(date=pd.Timestamp("2026-01-01")), {"time_column": "date"})
+    with pytest.raises(ValueError, match="not a column"):
+        split_data(df, {"time_column": "nope"})
+
+
+def test_period_performance_finds_the_period_that_got_worse():
+    df = dated()
+    late = df["date"] >= pd.Timestamp("2026-06-01")
+    df.loc[late, "y"] = np.random.default_rng(5).integers(0, 2, late.sum())  # the model stops working in June
+    cfg = {"model_path": "unused.pkl", "label": "y", "task_type": "binary", "time_column": "date",
+           "drop_columns": ["date"], "test_size": 0.5}
+    v = ModelValidator(cfg, df=df)
+    train = v.splits()[0]
+    v._model = LogisticRegression().fit(train[["x"]], train["y"])
+    v.features = lambda d: d[["x"]]
+
+    result = v.validate_check({"name": "p", "type": "period_performance",
+                               "params": {"metric": "roc_auc", "min_value": 0.7}})
+    assert not result.success and "2026-06" in result.message and "2026-04" not in result.message
+    assert list(result.details["periods"]) == sorted(result.details["periods"])  # in time order
+
+    quarters = v.validate_check({"name": "p", "type": "period_performance",
+                                 "params": {"metric": "roc_auc", "min_value": 0.5, "period": "Q"}})
+    assert set(quarters.details["periods"]) <= {"2026Q1", "2026Q2", "2026Q3"}
+
+    too_small = v.validate_check({"name": "p", "type": "period_performance",
+                                  "params": {"metric": "roc_auc", "min_value": 0.5, "min_period_size": 10_000}})
+    assert too_small.skipped and "No period could be measured" in too_small.message
+
+    v.config = {**cfg, "time_column": None}
+    with pytest.raises(ValueError, match="needs a date column"):
+        v.validate_check({"name": "p", "type": "period_performance", "params": {"metric": "roc_auc", "min_value": 0.5}})

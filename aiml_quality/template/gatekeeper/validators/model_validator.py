@@ -12,6 +12,7 @@ Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     feature_drift        Feature distribution shift between train and test (PSI)
     label_drift          Target distribution shift (PSI)
     segment_performance  Performance bound (min_value / max_value) per categorical segment
+    period_performance   Performance bound per time period (month, quarter, year) of the test set
     leakage              A single column predicting the target suspiciously well (data leakage)
     calibration          Predicted probabilities match observed rates (ECE); binary only
     production_comparison  The new model is not worse than the one in production
@@ -87,6 +88,31 @@ def psi(expected: pd.Series, actual: pd.Series, bins: int = 10) -> float:
     return float(np.sum((a - e) * np.log(a / e)))
 
 
+def split_data(df: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(train_df, test_df) of one dataset, shared by the Gatekeeper and train_sample_model.py.
+
+    Without time_column: a random split (test_size, random_state).
+    With time_column: the newest test_size share of the rows is the test set and every
+    train row is older, like a model trained on the past and used on the future.
+    """
+    test_size = cfg.get("test_size", 0.3)
+    time_column = cfg.get("time_column")
+    if not time_column:
+        test_df = df.sample(frac=test_size, random_state=cfg.get("random_state", 42))
+        return df.drop(test_df.index), test_df
+    if time_column not in df.columns:
+        raise ValueError(f"time_column {time_column!r} is not a column of the data")
+    times = pd.to_datetime(df[time_column], errors="coerce")
+    if times.isna().any():
+        raise ValueError(f"time_column {time_column!r} has {int(times.isna().sum())} missing or invalid dates")
+    ordered = times.sort_values(kind="stable")
+    cutoff = ordered.iloc[len(ordered) - max(1, round(len(ordered) * test_size))]
+    test = times >= cutoff                     # rows on the cutoff date all go to test: no date on both sides
+    if test.all():
+        raise ValueError(f"Cannot split by {time_column!r}: too few distinct dates")
+    return df[~test], df[test]
+
+
 class ModelValidator:
     _checks: dict[str, Callable] = {}
 
@@ -139,7 +165,7 @@ class ModelValidator:
 
     def raw_splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
         """(train_df, test_df) with every column, ids and dates included.
-        Without separate files, the same split as train_sample_model.py is used."""
+        Without separate files, split_data() splits the dataset (as train_sample_model.py does)."""
         if self._raw_splits is None:
             cfg = self.config
             if cfg.get("train_path") and cfg.get("test_path"):
@@ -147,8 +173,7 @@ class ModelValidator:
                 test_df = DataLoader(cfg["test_path"]).load()
             else:
                 df = self._df if self._df is not None else DataLoader("data/processed_data.parquet").load()
-                test_df = df.sample(frac=cfg.get("test_size", 0.3), random_state=cfg.get("random_state", 42))
-                train_df = df.drop(test_df.index)
+                train_df, test_df = split_data(df, cfg)
             self._raw_splits = (train_df, test_df)
         return self._raw_splits
 
@@ -366,6 +391,40 @@ def _label_drift(v: ModelValidator, max_psi: float = 0.1):
     return score <= max_psi, f"Target PSI={score} (threshold {max_psi})", {"psi": score, "max_psi": max_psi}
 
 
+def _grouped_performance(v, groups, metric, min_value, max_value, min_size, what: str):
+    """Shared by segment_performance and period_performance. groups: {label: row positions in the test set}.
+    Groups that are too small or where the metric cannot be computed are listed as not measured;
+    NotApplicable when none can be measured."""
+    if min_value is None and max_value is None:
+        raise ValueError(f"{what}_performance needs min_value and / or max_value")
+    p = v.predictions("test")
+    failures, details, not_measured = [], {}, {}
+    for label, idx in groups.items():
+        if len(idx) < min_size:
+            not_measured[label] = f"n={len(idx)} < min_{what}_size"
+            continue
+        proba = p["proba"][idx] if p["proba"] is not None else None
+        try:
+            value = round(v.score(metric, p["y"][idx], p["pred"][idx], proba), 4)
+        except ValueError as exc:      # e.g. roc_auc in a group with one class
+            not_measured[label] = str(exc)
+            continue
+        details[label] = {"n": int(len(idx)), metric: value}
+        if (min_value is not None and value < min_value) or (max_value is not None and value > max_value):
+            failures.append(f"{label}: {metric}={value} (n={len(idx)})")
+    if not details:
+        raise NotApplicable(f"No {what} could be measured: {not_measured or f'no {what}s'}")
+    bounds = " and ".join(b for b in (
+        f">= {min_value}" if min_value is not None else "", f"<= {max_value}" if max_value is not None else ""
+    ) if b)
+    message = "; ".join(failures) if failures else f"All {len(details)} measured {what}s have {metric} {bounds}"
+    if not_measured:
+        message += f" ({len(not_measured)} not measured)"
+    return not failures, message, {
+        f"{what}s": details, "not_measured": not_measured, "min_value": min_value, "max_value": max_value,
+    }
+
+
 @ModelValidator.register("segment_performance")
 def _segment_performance(
     v: ModelValidator,
@@ -376,37 +435,39 @@ def _segment_performance(
     min_segment_size: int = 30,
 ):
     """Every segment must reach min_value (e.g. roc_auc, r2) and / or stay under max_value (e.g. mae)."""
-    if min_value is None and max_value is None:
-        raise ValueError("segment_performance needs min_value and / or max_value")
     v.check_metric(metric)
     test = v.splits()[1]
-    p = v.predictions("test")
-    failures, details, not_measured = [], {}, {}
-    for col in columns or [c for c in v.cat_features if c in test.columns]:
-        for segment, idx in test.groupby(col, observed=True).indices.items():
-            if len(idx) < min_segment_size:
-                not_measured[f"{col}={segment}"] = f"n={len(idx)} < min_segment_size"
-                continue
-            proba = p["proba"][idx] if p["proba"] is not None else None
-            try:
-                value = round(v.score(metric, p["y"][idx], p["pred"][idx], proba), 4)
-            except ValueError as exc:      # e.g. roc_auc in a segment with one class
-                not_measured[f"{col}={segment}"] = str(exc)
-                continue
-            details[f"{col}={segment}"] = {"n": int(len(idx)), metric: value}
-            if (min_value is not None and value < min_value) or (max_value is not None and value > max_value):
-                failures.append(f"{col}={segment}: {metric}={value} (n={len(idx)})")
-    bounds = " and ".join(b for b in (
-        f">= {min_value}" if min_value is not None else "", f"<= {max_value}" if max_value is not None else ""
-    ) if b)
-    if not details:
-        raise NotApplicable(f"No segment could be measured: {not_measured or 'no segment columns'}")
-    message = "; ".join(failures) if failures else f"All {len(details)} measured segments have {metric} {bounds}"
-    if not_measured:
-        message += f" ({len(not_measured)} not measured)"
-    return not failures, message, {
-        "segments": details, "not_measured": not_measured, "min_value": min_value, "max_value": max_value,
+    groups = {
+        f"{col}={segment}": idx
+        for col in columns or [c for c in v.cat_features if c in test.columns]
+        for segment, idx in test.groupby(col, observed=True).indices.items()
     }
+    return _grouped_performance(v, groups, metric, min_value, max_value, min_segment_size, "segment")
+
+
+@ModelValidator.register("period_performance")
+def _period_performance(
+    v: ModelValidator,
+    metric: str,
+    min_value: float | None = None,
+    max_value: float | None = None,
+    column: str | None = None,
+    period: str = "M",
+    min_period_size: int = 30,
+):
+    """Every time period of the test set (period: M = month, Q = quarter, Y = year) must reach
+    min_value and / or stay under max_value: a model that is fine on average can still be
+    getting worse in the newest periods. column defaults to model_gate.time_column."""
+    v.check_metric(metric)
+    column = column or v.config.get("time_column")
+    if not column:
+        raise ValueError("period_performance needs a date column: set model_gate.time_column or params.column")
+    test = v.raw_splits()[1]
+    if column not in test.columns:
+        raise ValueError(f"period_performance: {column!r} is not a column of the test data")
+    periods = pd.to_datetime(test[column], errors="coerce").dt.to_period(period).reset_index(drop=True)
+    groups = {str(label): idx for label, idx in sorted(periods.groupby(periods).indices.items())}   # row positions
+    return _grouped_performance(v, groups, metric, min_value, max_value, min_period_size, "period")
 
 
 @ModelValidator.register("leakage")

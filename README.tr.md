@@ -393,6 +393,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `train_test_gap` | Overfitting: train'den test'e göreli düşüş | `metrics: [roc_auc]`, `max_relative_degradation: 0.15` |
 | `feature_drift` | Train ile test arasında özellik dağılımı farkı (PSI) | `max_psi: 0.2` |
 | `label_drift` | Hedef dağılımı farkı (PSI) | `max_psi: 0.1` |
+| `period_performance` | Test setindeki her dönemde (ay, çeyrek, yıl) başarı sınırı; ortalama iyi olsa da son aylarda kötüleşen modeli yakalar | `metric: roc_auc`, `min_value: 0.6`, `period: M` (veya `Q`, `Y`) |
 | `segment_performance` | Her kategori segmentinde başarı sınırı | `metric: roc_auc`, `min_value: 0.6` veya `metric: mae`, `max_value: 15`, `columns: [region]` |
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
 | `train_test_overlap` | Test verisindeki satırlar veya ID'ler eğitim verisinde de var mı (contamination)? `id_columns` verilmezse satırın tamamı karşılaştırılır | `id_columns: [customer_id]`, `max_overlap_ratio: 0.0` |
@@ -415,7 +416,7 @@ model_gate:
 
 **Canlıdaki modelle karşılaştırma.** Bir sürüm canlıya çıktıktan sonra o modeli `models/production_model.pkl` olarak kopyalayın (`cp models/selected_model.pkl models/production_model.pkl`). Sonraki her model aynı test verisinde onunla karşılaştırılır; belirtilen paydan (varsayılan %2) fazla kötüyse karar NO-GO olur. Sabit eşikleri geçen ama canlıdakinden kötü olan bir model böylece yakalanır.
 
-Train ve test verisi ayrı dosyalardaysa `model_gate.train_path` ve `model_gate.test_path` alanlarını doldurun. Boş bırakılırsa veri `test_size` ve `random_state` değerlerine göre bölünür.
+Train ve test verisi ayrı dosyalardaysa `model_gate.train_path` ve `model_gate.test_path` alanlarını doldurun. Boş bırakılırsa veri `test_size` ve `random_state` değerlerine göre rastgele bölünür. `model_gate.time_column` bir tarih kolonu olarak verilirse veri zamana göre bölünür: en yeni `test_size` kadar satır test olur, eğitim satırlarının hepsi daha eskidir. Model gerçekte de geçmişle eğitilip gelecekte kullanılır; rastgele bölme zamanla değişeni gizleyebilir.
 
 Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon yazıp `@ModelValidator.register("tip_adi")` ile kaydedin. Fonksiyon `(başarılı_mı, mesaj, detaylar)` döndürmelidir.
 

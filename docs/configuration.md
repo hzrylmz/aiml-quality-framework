@@ -173,6 +173,7 @@ model_gate:
   test_path: null
   test_size: 0.3                    # ...otherwise the dataset is split
   random_state: 42
+  time_column: null                 # null = random split; a date column = split by time
 ```
 
 ### Check types
@@ -183,6 +184,7 @@ model_gate:
 | `train_test_gap` | Overfitting: relative degradation from train to test | `metrics: [...]`, `max_relative_degradation` |
 | `feature_drift` | Feature distribution shift between train and test (PSI). A column with no values in train or test fails: there is nothing to compare | `max_psi`, `columns`, `bins` |
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
+| `period_performance` | Performance bound in every time period of the test set: a model that is fine on average can be getting worse in the newest months. Periods that are too small or where the metric cannot be computed are listed as not measured | `metric`, `min_value` and / or `max_value`, `period` (`M` month, default; `Q` quarter; `Y` year), `column` (default `time_column`), `min_period_size` (default 30) |
 | `segment_performance` | Performance bound in every categorical segment. Segments smaller than `min_segment_size` or where the metric cannot be computed (e.g. `roc_auc` with one class) are listed as not measured; `SKIPPED` if no segment can be measured | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
 | `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap` |
@@ -214,6 +216,24 @@ A metric that does not fit the task type (e.g. `roc_auc` for regression) stops t
       params: { metrics: [roc_auc], max_relative_degradation: 0.15 }
       severity: CONDITIONAL GO
 ```
+
+### Splitting by time
+
+By default the dataset is split at random. A model is used differently: trained on the past and run on the future. Set `time_column` and the newest `test_size` share of the rows becomes the test set, every train row older than every test row (rows on the cutoff date all go to the test set). `train_sample_model.py` uses the same split, so retrain after changing it.
+
+```yaml
+model_gate:
+  time_column: signup_date
+  checks:
+    - name: performance_by_month
+      type: period_performance
+      params: { metric: roc_auc, min_value: 0.60, period: M }
+      severity: CONDITIONAL GO
+```
+
+A random split can hide what changes over time. On the sample data, a random split gives GO (roc_auc 0.726), while a split by `signup_date` fails three checks: the newest customers have a short tenure the model never saw in training (`tenure_months` PSI 6.4), the overfitting gap grows and roc_auc drops to 0.69. That is the gate doing its job: the sample data was not built to stay stable over time.
+
+The time column needs a valid date in every row; it is usually in `drop_columns` too, as the model should not use it. `period_performance` groups the test set by month (`M`), quarter (`Q`) or year (`Y`) and lists the periods in time order. Without `time_column` it can still group by any date column (`column: last_activity_date`), but with a random split every period mixes past and future rows.
 
 ### Confidence intervals
 

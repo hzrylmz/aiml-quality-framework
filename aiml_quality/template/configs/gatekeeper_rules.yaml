@@ -141,8 +141,8 @@ business_rules:
 #    a sklearn Pipeline that includes categorical encoding is recommended.
 #
 #    Check types: performance | train_test_gap | feature_drift |
-#                 label_drift | segment_performance | leakage | calibration |
-#                 production_comparison | train_test_overlap
+#                 label_drift | segment_performance | period_performance |
+#                 leakage | calibration | production_comparison | train_test_overlap
 #    Metrics: binary     -> accuracy, balanced_accuracy, precision, recall, f1,
 #                           f1_macro, roc_auc, log_loss, brier
 #             multiclass -> the same except brier
@@ -167,6 +167,11 @@ model_gate:
   test_path: null
   test_size: 0.3
   random_state: 42
+  # null = random split. A date column (e.g. signup_date) = split by time: the newest
+  # test_size share of rows is the test set, every train row is older. Closer to how
+  # the model is used (trained on the past, run on the future); a random split can hide
+  # what changes over time. Retrain the model after changing it.
+  time_column: null
 
   checks:
     - name: no_train_test_overlap
@@ -215,6 +220,13 @@ model_gate:
       type: segment_performance
       params: { metric: roc_auc, min_value: 0.55, columns: [contract_type], min_segment_size: 30 }
       severity: CONDITIONAL GO
+
+    # With time_column set: the model must hold up in every month of the test set,
+    # not only on average.
+    # - name: performance_by_month
+    #   type: period_performance
+    #   params: { metric: roc_auc, min_value: 0.60, period: M, min_period_size: 30 }
+    #   severity: CONDITIONAL GO
 
     - name: target_leakage
       type: leakage

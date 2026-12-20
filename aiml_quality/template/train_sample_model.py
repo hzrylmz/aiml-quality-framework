@@ -26,6 +26,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
 from gatekeeper.rules import load_rules
+from gatekeeper.validators.model_validator import split_data
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
 
@@ -35,9 +36,8 @@ def main() -> None:
     cfg = rules["model_gate"]
     df = DataLoader(rules["dataset"]["path"]).load()
 
-    # Same split as the Gatekeeper's ModelValidator -> the model never sees the test set
-    test_df = df.sample(frac=cfg.get("test_size", 0.3), random_state=cfg.get("random_state", 42))
-    train_df = df.drop(test_df.index)
+    # Same split as the Gatekeeper (random, or by time_column) -> the model never sees the test set
+    train_df, test_df = split_data(df, cfg)
 
     drop = [c for c in cfg.get("drop_columns", []) if c in df.columns] + [cfg["label"]]
     cat_cols = [c for c in cfg.get("cat_features", []) if c in df.columns]

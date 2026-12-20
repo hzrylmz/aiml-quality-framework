@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Split by time:** `model_gate.time_column` (default `null`, a random split as before). With a date column, the newest `test_size` share of the rows is the test set and every train row is older, as when the model is trained on the past and used on the future. `train_sample_model.py` and the Gatekeeper now share one split function (`split_data`), so they cannot drift apart.
+- **Performance per period:** the new `period_performance` check applies a metric bound to every month, quarter or year of the test set (`period: M | Q | Y`, `min_period_size`), so a model that is fine on average but getting worse in the newest periods is caught. Included as a commented example in the default rules.
+
 ## 0.5.0
 
 - **Exit code follows the decision:** `pytest gatekeeper/tests` now exits with `0` = GO, `1` = NO-GO and `10` = CONDITIONAL GO (it used to be `1` for both failures), so a pipeline can deploy, stop or wait for an approval without reading the report. pytest's own error codes (`2`–`5`) are unchanged. CI steps still fail on CONDITIONAL GO; allow it with `pytest gatekeeper/tests || [ $? -eq 10 ]`.
