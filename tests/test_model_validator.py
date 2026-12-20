@@ -220,3 +220,76 @@ def test_production_comparison_with_paired_bootstrap(data, tmp_path: Path):
     params = {**check["params"], "max_relative_degradation": margin}
     assert new.validate_check({**check, "params": {**params, "confidence": None}}).success
     assert not new.validate_check({**check, "params": params}).success
+
+
+# ---------------------------------------------------------------- unmeasurable values never pass
+from gatekeeper.validators.model_validator import psi  # noqa: E402
+
+
+def test_nan_scores_and_intervals_never_pass(data):
+    v = make_validator("binary", binary_data(data), LogisticRegression())
+    one_class = binary_data(data).assign(y=0)
+    v._splits = (v.splits()[0], one_class.iloc[:20])          # test set with one class only
+    v._pred_cache.clear()
+    with pytest.raises(ValueError, match="cannot be computed"):
+        v.validate_check({"name": "auc", "type": "performance", "params": {"min": {"roc_auc": 0.99}}})
+
+    nineteen_to_one = one_class.iloc[:20].copy()
+    nineteen_to_one.iloc[0, nineteen_to_one.columns.get_loc("y")] = 1
+    v._splits, _ = (v.splits()[0], nineteen_to_one), v._pred_cache.clear()
+    # The QA case: 19 negatives and 1 positive, min roc_auc 0.99. Resamples without the positive
+    # are left out; the interval comes from the rest and is finite, and the check fails.
+    tiny = v.validate_check({"name": "auc", "type": "performance",
+                             "params": {"min": {"roc_auc": 0.99}, "confidence": 0.95, "n_bootstrap": 100}})
+    assert not tiny.success and np.isfinite(tiny.details["intervals"]["roc_auc"]).all(), tiny.message
+
+
+
+def test_empty_thresholds_are_config_errors(data):
+    v = make_validator("binary", binary_data(data), LogisticRegression())
+    for check in ({"type": "performance", "params": {}},
+                  {"type": "performance", "params": {"min": {}, "max": {}}},
+                  {"type": "train_test_gap", "params": {"metrics": []}},
+                  {"type": "production_comparison", "params": {"metrics": []}}):
+        with pytest.raises(ValueError, match="needs at least one"):
+            v.validate_check({"name": "c", **check})
+
+
+def test_drift_without_values_does_not_pass(data):
+    assert np.isnan(psi(pd.Series([np.nan] * 5), pd.Series([1.0, 2.0])))
+    df = binary_data(data).assign(empty=np.nan)
+    v = make_validator("binary", df, LogisticRegression())
+    result = v.validate_check({"name": "d", "type": "feature_drift", "params": {"columns": ["x", "empty"]}})
+    assert not result.success and "cannot compare" in result.message and result.details["no_values"] == ["empty"]
+
+
+def test_segments_are_measured_or_skipped(data):
+    # Regression, one segment with a constant target: MAE can be computed and must be checked
+    df = pd.DataFrame({"x": np.zeros(40), "seg": "a", "y": 100.0})
+    v = make_validator("regression", df, LinearRegression())
+    v._model = type("Zero", (), {"predict": lambda self, X: np.zeros(len(X))})()
+    result = v.validate_check({"name": "s", "type": "segment_performance",
+                               "params": {"metric": "mae", "max_value": 1, "min_segment_size": 1}})
+    assert not result.success and "mae=100.0" in result.message
+
+    # Binary roc_auc: segments that are too small or have one class are skipped, never passed
+    b = make_validator("binary", binary_data(data), LogisticRegression())
+    none = b.validate_check({"name": "s", "type": "segment_performance",
+                             "params": {"metric": "roc_auc", "min_value": 0.99, "min_segment_size": 10_000}})
+    assert none.skipped and "No segment could be measured" in none.message
+
+    # A metric that does not fit the task is rejected even when no segment is measured
+    with pytest.raises(ValueError, match="does not apply"):
+        v.validate_check({"name": "s", "type": "segment_performance",
+                          "params": {"metric": "roc_auc", "min_value": 0.8, "min_segment_size": 10_000}})
+
+
+def test_overlap_matches_int_and_float_ids(tmp_path: Path):
+    pd.DataFrame({"id": [1, 2, 3], "x": [0.1, 0.2, 0.3], "y": [0, 1, 0]}).to_parquet(tmp_path / "train.parquet")
+    for dtype in ("int64", "float64"):
+        test = pd.DataFrame({"id": [2, 4], "x": [0.5, 0.6], "y": [1, 0]}).astype({"id": dtype})
+        test.to_parquet(tmp_path / "test.parquet")
+        v = ModelValidator({"model_path": "unused.pkl", "label": "y", "drop_columns": ["id"],
+                            "train_path": str(tmp_path / "train.parquet"), "test_path": str(tmp_path / "test.parquet")})
+        result = v.validate_check({"name": "o", "type": "train_test_overlap", "params": {"id_columns": ["id"]}})
+        assert not result.success and result.details["overlapping_rows"] == 1, (dtype, result.message)

@@ -69,10 +69,11 @@ TASK_METRICS = {
 
 
 def psi(expected: pd.Series, actual: pd.Series, bins: int = 10) -> float:
-    """Population Stability Index. <0.1 stable, 0.1-0.2 moderate, >0.2 significant shift."""
+    """Population Stability Index. <0.1 stable, 0.1-0.2 moderate, >0.2 significant shift.
+    NaN when either side has no values: there is no distribution to compare."""
     expected, actual = expected.dropna(), actual.dropna()
     if expected.empty or actual.empty:
-        return 0.0
+        return float("nan")
     if pd.api.types.is_numeric_dtype(expected) and expected.nunique() > bins:
         edges = np.unique(np.quantile(expected, np.linspace(0, 1, bins + 1)))
         edges[0], edges[-1] = -np.inf, np.inf
@@ -177,7 +178,8 @@ class ModelValidator:
             self._pred_cache[split] = self.predict(self.model, split)
         return self._pred_cache[split]
 
-    def score(self, metric: str, y, pred, proba) -> float:
+    def check_metric(self, metric: str) -> None:
+        """Raises ValueError for an unknown metric or one that does not fit task_type."""
         if metric not in METRICS:
             raise ValueError(f"Unknown metric: {metric!r}. Supported: {sorted(METRICS)}")
         allowed = TASK_METRICS.get(self.task_type)
@@ -185,6 +187,19 @@ class ModelValidator:
             raise ValueError(f"Unknown task_type: {self.task_type!r} (binary | multiclass | regression)")
         if metric not in allowed:
             raise ValueError(f"Metric {metric!r} does not apply to task_type {self.task_type!r}. Use: {sorted(allowed)}")
+
+    def score(self, metric: str, y, pred, proba) -> float:
+        """The metric's value. A value that cannot be computed (NaN, e.g. roc_auc with one class
+        in y) raises ValueError instead of being returned: NaN passes every threshold."""
+        self.check_metric(metric)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            value = self._score(metric, y, pred, proba)
+        if not np.isfinite(value):
+            raise ValueError(f"{metric} cannot be computed on this data (e.g. only one class in y)")
+        return value
+
+    def _score(self, metric: str, y, pred, proba) -> float:
         fn, needs_proba, _ = METRICS[metric]
         if metric in AVERAGED:
             average = "macro" if self.task_type == "multiclass" else "binary"
@@ -269,6 +284,8 @@ def _performance(
 ):
     """Metric thresholds. With confidence, a min limit applies to the lower end of the
     bootstrap interval and a max limit to the upper end."""
+    if not min and not max:
+        raise ValueError("performance needs at least one threshold under min or max")
     failures, scores, intervals = [], {}, {}
 
     def describe(metric: str) -> str:
@@ -303,6 +320,8 @@ def _performance(
 
 @ModelValidator.register("train_test_gap")
 def _train_test_gap(v: ModelValidator, metrics: list[str], max_relative_degradation: float = 0.1):
+    if not metrics:
+        raise ValueError("train_test_gap needs at least one metric")
     failures, details = [], {}
     for metric in metrics:
         train, test = v.score_split(metric, "train"), v.score_split(metric, "test")
@@ -322,20 +341,28 @@ def _train_test_gap(v: ModelValidator, metrics: list[str], max_relative_degradat
 def _feature_drift(v: ModelValidator, max_psi: float = 0.2, columns: list[str] | None = None, bins: int = 10):
     train, test = v.splits()
     cols = columns or list(v.features(train).columns)
+    if not cols:
+        raise ValueError("feature_drift has no columns to compare")
     scores = {c: round(psi(train[c], test[c], bins), 4) for c in cols}
+    empty = [c for c, s in scores.items() if np.isnan(s)]
+    scores = {c: s for c, s in scores.items() if c not in empty}
     drifted = {c: s for c, s in scores.items() if s > max_psi}
+    problems = []
+    if drifted:
+        problems.append(f"Drifted columns (PSI > {max_psi}): {drifted}")
+    if empty:
+        problems.append(f"No values in train or test, cannot compare: {empty}")
     worst = max(scores, key=scores.get) if scores else None
-    message = (
-        f"Drifted columns (PSI > {max_psi}): {drifted}" if drifted
-        else f"Highest PSI: {worst}={scores.get(worst)}" if worst else "No columns"
-    )
-    return not drifted, message, {"psi": scores, "max_psi": max_psi}
+    message = "; ".join(problems) if problems else f"Highest PSI: {worst}={scores[worst]}"
+    return not problems, message, {"psi": scores, "no_values": empty, "max_psi": max_psi}
 
 
 @ModelValidator.register("label_drift")
 def _label_drift(v: ModelValidator, max_psi: float = 0.1):
     train, test = v.splits()
     score = round(psi(train[v.label], test[v.label]), 4)
+    if np.isnan(score):
+        return False, "The target has no values in train or test", {"psi": None, "max_psi": max_psi}
     return score <= max_psi, f"Target PSI={score} (threshold {max_psi})", {"psi": score, "max_psi": max_psi}
 
 
@@ -351,23 +378,35 @@ def _segment_performance(
     """Every segment must reach min_value (e.g. roc_auc, r2) and / or stay under max_value (e.g. mae)."""
     if min_value is None and max_value is None:
         raise ValueError("segment_performance needs min_value and / or max_value")
+    v.check_metric(metric)
     test = v.splits()[1]
     p = v.predictions("test")
-    failures, details = [], {}
+    failures, details, not_measured = [], {}, {}
     for col in columns or [c for c in v.cat_features if c in test.columns]:
         for segment, idx in test.groupby(col, observed=True).indices.items():
-            if len(idx) < min_segment_size or len(np.unique(p["y"][idx])) < 2:
+            if len(idx) < min_segment_size:
+                not_measured[f"{col}={segment}"] = f"n={len(idx)} < min_segment_size"
                 continue
             proba = p["proba"][idx] if p["proba"] is not None else None
-            value = round(v.score(metric, p["y"][idx], p["pred"][idx], proba), 4)
+            try:
+                value = round(v.score(metric, p["y"][idx], p["pred"][idx], proba), 4)
+            except ValueError as exc:      # e.g. roc_auc in a segment with one class
+                not_measured[f"{col}={segment}"] = str(exc)
+                continue
             details[f"{col}={segment}"] = {"n": int(len(idx)), metric: value}
             if (min_value is not None and value < min_value) or (max_value is not None and value > max_value):
                 failures.append(f"{col}={segment}: {metric}={value} (n={len(idx)})")
     bounds = " and ".join(b for b in (
         f">= {min_value}" if min_value is not None else "", f"<= {max_value}" if max_value is not None else ""
     ) if b)
-    message = "; ".join(failures) if failures else f"All {len(details)} segments have {metric} {bounds}"
-    return not failures, message, {"segments": details, "min_value": min_value, "max_value": max_value}
+    if not details:
+        raise NotApplicable(f"No segment could be measured: {not_measured or 'no segment columns'}")
+    message = "; ".join(failures) if failures else f"All {len(details)} measured segments have {metric} {bounds}"
+    if not_measured:
+        message += f" ({len(not_measured)} not measured)"
+    return not failures, message, {
+        "segments": details, "not_measured": not_measured, "min_value": min_value, "max_value": max_value,
+    }
 
 
 @ModelValidator.register("leakage")
@@ -448,6 +487,8 @@ def _production_comparison(
     Skipped while there is no production model (first release). After a release,
     copy the model that went live to production_model_path.
     """
+    if not metrics:
+        raise ValueError("production_comparison needs at least one metric")
     path = v.resolve(production_model_path)
     if not path.exists():
         raise NotApplicable(f"No production model at {production_model_path} yet: nothing to compare with")
@@ -493,8 +534,12 @@ def _train_test_overlap(v: ModelValidator, id_columns: list[str] | None = None, 
         keys, what = [c for c in test.columns if c in train.columns], "every column"
     if test.empty:
         raise NotApplicable("The test set is empty")
-    train_hash = set(pd.util.hash_pandas_object(train[keys], index=False))
-    in_train = pd.util.hash_pandas_object(test[keys], index=False).isin(train_hash).to_numpy()
+    train_keys, test_keys = train[keys].copy(), test[keys].copy()
+    for c in keys:      # the same ID read as int in one file and float in the other: 2 == 2.0
+        if pd.api.types.is_numeric_dtype(train_keys[c]) and pd.api.types.is_numeric_dtype(test_keys[c]):
+            train_keys[c], test_keys[c] = train_keys[c].astype("float64"), test_keys[c].astype("float64")
+    train_hash = set(pd.util.hash_pandas_object(train_keys, index=False))
+    in_train = pd.util.hash_pandas_object(test_keys, index=False).isin(train_hash).to_numpy()
     overlap, rows = int(in_train.sum()), len(test)
     ratio = overlap / rows
     success = ratio <= max_overlap_ratio

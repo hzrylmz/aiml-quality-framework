@@ -75,3 +75,20 @@ def test_errors_outside_the_rules_are_never_go(tmp_path: Path):
     assert "PARTIAL RUN" in run.stdout, run.stdout[-1500:]
     assert report.read_text() == before
     assert json.loads((report.parent / "partial_report.json").read_text())["partial_run"] is True
+
+
+def test_a_check_that_crashes_is_no_go_whatever_its_severity(tmp_path: Path):
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    subprocess.run([sys.executable, "create_sample_data.py"], cwd=project, check=True, capture_output=True)
+    rules_file = project / "configs" / "gatekeeper_rules.yaml"
+    rules = yaml.safe_load(rules_file.read_text())
+    rules["business_rules"].append({"name": "typo_in_column", "type": "expression", "rule": "no_such_column > 0",
+                                    "severity": "CONDITIONAL GO"})
+    rules_file.write_text(yaml.safe_dump(rules, sort_keys=False))
+    run = subprocess.run([sys.executable, "-m", "pytest", "gatekeeper/tests", "-q", "-p", "no:cacheprovider"],
+                         cwd=project, capture_output=True, text=True)
+    assert run.returncode == 1, run.stdout[-1500:]
+    data = json.loads((project / "reports/gatekeeper/latest_report.json").read_text())
+    typo = next(r for r in data["results"] if r["name"] == "typo_in_column")
+    assert typo["outcome"] == "error" and typo["severity"] == "NO-GO" and "Check could not run" in typo["message"]

@@ -158,6 +158,9 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     # One record per test: the 'call' phase, or a skip/error during setup
     if report.when == "call":
         status = "passed" if report.passed else "skipped" if report.skipped else "failed"
+        # A check that crashed (not a failed assert) could not run: an error, NO-GO
+        if status == "failed" and call.excinfo is not None and not call.excinfo.errisinstance(AssertionError):
+            status = "error"
     elif report.when == "setup" and not report.passed:
         status = "skipped" if report.skipped else "error"
     else:
@@ -167,7 +170,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     if status == "skipped" and isinstance(report.longrepr, tuple):
         message = report.longrepr[2].removeprefix("Skipped: ")
     elif status == "error" and call.excinfo is not None:
-        message = f"Test setup failed: {call.excinfo.typename}: {call.excinfo.value}"
+        what = "Test setup failed" if report.when == "setup" else "Check could not run"
+        message = f"{what}: {call.excinfo.typename}: {call.excinfo.value}"
     else:
         message = props.get("message", "")
 
