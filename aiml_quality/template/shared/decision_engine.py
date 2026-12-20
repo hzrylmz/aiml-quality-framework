@@ -59,6 +59,11 @@ class Decision(str, Enum):
     NO_GO = "NO-GO"
 
 
+# Exit code of `pytest gatekeeper/tests` per decision, so a pipeline can branch on it.
+# 2-5 are pytest's own codes (interrupted, internal error, usage error, no tests).
+EXIT_CODES = {Decision.GO: 0, Decision.NO_GO: 1, Decision.CONDITIONAL_GO: 10}
+
+
 # ---------------------------------------------------------------- i18n
 TEXT: dict[str, dict[str, str]] = {
     "en": {
@@ -235,6 +240,10 @@ class DecisionEngine:
         if failures:
             return Decision.CONDITIONAL_GO
         return Decision.GO
+
+    def exit_code(self) -> int:
+        """0 = GO, 1 = NO-GO, 10 = CONDITIONAL GO."""
+        return EXIT_CODES[self.decide()]
 
     def blocking_failures(self, stages: tuple[str, ...] | None = None) -> list[TestResult]:
         """Failed tests with NO-GO severity recorded so far, optionally limited to some stages."""

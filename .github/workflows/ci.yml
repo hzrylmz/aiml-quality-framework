@@ -57,7 +57,8 @@ jobs:
           grep -q '"decision": "GO"' reports/gatekeeper/latest_report.json
 
           python create_sample_data.py --inject-errors
-          if pytest gatekeeper/tests -q; then echo "Faulty data should have produced NO-GO"; exit 1; fi
+          status=0; pytest gatekeeper/tests -q || status=$?
+          test "$status" -eq 1   # exit code 1 = NO-GO
           grep -q '"decision": "NO-GO"' reports/gatekeeper/latest_report.json
           grep -q 'data_quality/business_rules has NO-GO failures' reports/gatekeeper/latest_report.json
           test ! -e reports/gatekeeper/partial_report.json   # removed by the full run

@@ -430,7 +430,9 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
     path: reports/gatekeeper/
 ```
 
-> pytest'in çıkış kodu, karar KOŞULLU GO olsa bile başarısız test varsa `1` olur. CI'da nihai karar için `reports/gatekeeper/latest_report.json` → `decision` alanını okuyun. Bu alan rapor dilinden bağımsız olarak her zaman `GO`, `CONDITIONAL GO` veya `NO-GO` değerlerinden birini alır.
+> Çıkış kodu kararı verir: `0` = GO, `1` = NO-GO, `10` = KOŞULLU GO. Pipeline buna göre deploy eder, durur ya da onay bekler. `2`–`5` pytest'in kendi hatalarıdır (yarıda kesilme, kullanım hatası, test bulunamadı gibi). Karar ayrıca `reports/gatekeeper/latest_report.json` → `decision` alanında, rapor dilinden bağımsız olarak `GO`, `CONDITIONAL GO` veya `NO-GO` olarak yazılır.
+>
+> KOŞULLU GO'da devam edip onayı sonraki adıma bırakmak için: `pytest gatekeeper/tests || [ $? -eq 10 ]`
 
 </details>
 

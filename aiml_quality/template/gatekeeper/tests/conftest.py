@@ -4,7 +4,8 @@
 * Every test's outcome + severity is recorded in the DecisionEngine.
 * Runs that cover only part of the gate (-k, -m, a single file or test, -x) are
   marked as partial and written to partial_report.* instead of latest_report.*.
-* At the end of the session the decision report (JSON / HTML / Markdown) is written to reports/gatekeeper/.
+* At the end of the session the decision report (JSON / HTML / Markdown) is written to reports/gatekeeper/
+  and the exit code follows the decision: 0 = GO, 1 = NO-GO, 10 = CONDITIONAL GO.
 """
 
 from __future__ import annotations
@@ -171,6 +172,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         return
     engine.partial_reasons = _partial_reasons(session, engine)
     session.config.stash[REPORT_PATHS_KEY] = engine.write_reports()
+    # Only a finished run gets the decision's code; pytest's own errors (2-5) are kept.
+    if exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
+        session.exitstatus = engine.exit_code()
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Config) -> None:

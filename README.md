@@ -314,7 +314,7 @@ Tests do only three things: pass the rule to a validator, record the result and 
 2. **Add data quality rules:** any [Great Expectations expectation](https://greatexpectations.io/expectations/), written in snake_case in YAML.
 3. **Add business rules:** pandas expressions in YAML, or a Python function registered with `@BusinessValidator.register`.
 4. **Connect your model:** save a scikit-learn compatible model as `models/selected_model.pkl`; the model tests activate automatically. For a regression or multiclass model, start from `configs/examples/`. After a release, copy the model that went live to `models/production_model.pkl`: the next model must be at least as good.
-5. **Plug it into CI:** run `pytest gatekeeper/tests` and read the `decision` field from `reports/gatekeeper/latest_report.json`.
+5. **Plug it into CI:** run `pytest gatekeeper/tests`. The exit code is the decision: `0` = GO, `1` = NO-GO, `10` = CONDITIONAL GO, so the pipeline can deploy, stop, or wait for an approval.
 
 A quick example. Adding this rule to YAML is all it takes, no code needed:
 

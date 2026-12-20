@@ -359,9 +359,19 @@ After `pip install -U aiml-quality-framework`, `aiml-quality upgrade` brings a g
     path: reports/gatekeeper/
 ```
 
-pytest exits with code `1` whenever a test fails, even if the decision is CONDITIONAL GO. If your pipeline should continue on CONDITIONAL GO, read the decision from the report instead:
+**Exit codes.** The exit code of `pytest gatekeeper/tests` is the decision, so a pipeline can branch on it without reading the report:
+
+| Code | Meaning | Typical pipeline action |
+|---|---|---|
+| `0` | GO | Deploy |
+| `1` | NO-GO | Stop |
+| `10` | CONDITIONAL GO | Wait for an approval (e.g. a GitHub environment with required reviewers, an approval step in Azure ML) |
+| `2`–`5` | pytest's own errors: interrupted, internal error, usage error, no tests collected | Stop and fix the run |
+
+Any code other than `0` fails a CI step, so CONDITIONAL GO stops the pipeline unless you allow it. To continue on CONDITIONAL GO and leave the approval to a later step:
 
 ```bash
-pytest gatekeeper/tests || true
-python -c "import json,sys; d=json.load(open('reports/gatekeeper/latest_report.json'))['decision']; print(d); sys.exit(d == 'NO-GO')"
+pytest gatekeeper/tests || [ $? -eq 10 ]
 ```
+
+The decision is also in `reports/gatekeeper/latest_report.json` → `decision` (`GO`, `CONDITIONAL GO` or `NO-GO`, whatever the report language).

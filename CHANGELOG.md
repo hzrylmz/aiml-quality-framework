@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Exit code follows the decision:** `pytest gatekeeper/tests` now exits with `0` = GO, `1` = NO-GO and `10` = CONDITIONAL GO (it used to be `1` for both failures), so a pipeline can deploy, stop or wait for an approval without reading the report. pytest's own error codes (`2`–`5`) are unchanged. CI steps still fail on CONDITIONAL GO; allow it with `pytest gatekeeper/tests || [ $? -eq 10 ]`.
+
 ## 0.4.0
 
 - **Data profiling:** `aiml-quality profile <file.parquet|csv>` writes a self-contained HTML profile and suggested Gatekeeper rules to `profiling/`. The report uses the decision report's look: summary tiles, column types, alerts (duplicate IDs, missing values, rare categories, future dates, …), missing values, and a card per column with statistics and a chart (histograms with the median, frequency bars, duplicated IDs), with hover details, a table view, light / dark themes and English / Turkish text. No new dependency: pandas and numpy only.
