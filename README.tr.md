@@ -52,7 +52,7 @@ ML projelerinde "model hazır mı?" sorusu çoğu zaman bir notebook'a bakılara
 <td width="33%" valign="top">
 
 ### 🚦 Net karar
-Her kuralın bir önemi (severity) vardır. Sonuçta bir **GO / KOŞULLU GO / NO-GO** kararı, tıklanabilir bir HTML rapor ve CI için bir JSON dosyası üretilir.
+Her kuralın bir önemi (severity) vardır. Sonuçta bir **GO / KOŞULLU GO / NO-GO** kararı, CI için bir çıkış kodu (`0` / `10` / `1`), aşama bazlı kararları içeren tıklanabilir bir HTML rapor ve kararın dayandığı kanıt üretilir.
 
 </td>
 </tr>
@@ -66,7 +66,7 @@ Great Expectations v1.x ile şema, null, benzersizlik ve aralık kontrolleri yap
 <td valign="top">
 
 ### 🤖 Model kapısı
-Performans eşikleri, canlıdaki modelle karşılaştırma, kalibrasyon (raporda grafikle), overfitting, PSI drift, segment başarısı ve veri sızıntısı kontrol edilir; ikili, çok sınıflı ve regresyon modelleri desteklenir. Model yoksa bu testler otomatik atlanır.
+Bootstrap güven aralıklı performans eşikleri, canlıdaki modelle karşılaştırma (genel ve segment bazlı), iş maliyeti ve eşik analizi, kalibrasyon (raporda grafikle), overfitting, PSI drift, segment ve dönem bazlı başarı, train / test çakışması ve veri sızıntısı kontrol edilir; veri rastgele ya da zamana göre bölünür. İkili, çok sınıflı ve regresyon modelleri desteklenir. Model yoksa bu testler otomatik atlanır.
 
 </td>
 <td valign="top">
@@ -485,6 +485,16 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 - [x] Mevcut projeler için `aiml-quality upgrade`
 - [ ] Gatekeeper: Modelden bağımsız açıklanabilirlik (permutation importance / SHAP)
 - [x] Regresyon ve çok sınıflı modeller için örnek konfigürasyonlar
+- [x] Karara göre çıkış kodu (0 GO, 1 NO-GO, 10 KOŞULLU GO)
+- [x] Bootstrap güven aralıkları ve canlıdaki modelle eşleştirilmiş karşılaştırma
+- [x] Train / test çakışması, güncellik (freshness) ve tarih geçerliliği kontrolleri
+- [x] Zamana göre bölme ve dönem bazlı performans
+- [x] Segment bazlı champion-challenger
+- [x] İş maliyeti ve eşik analizi
+- [x] Her raporda kanıt (parmak izleri, git commit'i, sürümler) ve aşama bazlı karar
+- [x] Watcher: alarm sahibi ve aksiyonu
+- [ ] Watcher: tahmin (prediction) drift'i ve canlı model performansı
+- [ ] Forecasting: horizon bazlı rolling backtest
 
 ## 🛠️ Geliştirme
 

@@ -52,7 +52,7 @@ Schema, null, range, business rule and model thresholds all live in `gatekeeper_
 <td width="33%" valign="top">
 
 ### 🚦 A clear decision
-Every rule has a severity. The run ends with a **GO / CONDITIONAL GO / NO-GO** decision, a clickable HTML report and a JSON file for CI.
+Every rule has a severity. The run ends with a **GO / CONDITIONAL GO / NO-GO** decision, an exit code for CI (`0` / `10` / `1`), a clickable HTML report with the decision of each stage, and the evidence it was made on.
 
 </td>
 </tr>
@@ -66,7 +66,7 @@ Schema, null, uniqueness and range checks with Great Expectations v1.x. No persi
 <td valign="top">
 
 ### 🤖 Model gate
-Performance thresholds, comparison with the production model, calibration (with a chart in the report), overfitting, PSI drift, segment performance and data leakage, for binary, multiclass and regression models. Skipped automatically until a model exists.
+Performance thresholds with bootstrap confidence intervals, comparison with the production model (overall and by segment), business cost and threshold, calibration (with a chart in the report), overfitting, PSI drift, segment and per-period performance, train / test contamination and data leakage, with a random or time-based split. Binary, multiclass and regression models. Skipped automatically until a model exists.
 
 </td>
 <td valign="top">
@@ -372,6 +372,16 @@ data_quality:
 - [x] `aiml-quality upgrade` for existing projects
 - [ ] Gatekeeper: model-agnostic explainability (permutation importance / SHAP)
 - [x] Example configurations for regression and multiclass models
+- [x] Exit code that follows the decision (0 GO, 1 NO-GO, 10 CONDITIONAL GO)
+- [x] Bootstrap confidence intervals and paired comparison with the production model
+- [x] Train / test contamination, freshness and date validity checks
+- [x] Split by time and performance per period
+- [x] Champion-challenger by segment
+- [x] Business cost and threshold analysis
+- [x] Evidence (fingerprints, git commit, versions) and decision by stage in every report
+- [x] Watcher: alert owner and action
+- [ ] Watcher: prediction drift and live model performance
+- [ ] Forecasting: rolling backtest by horizon
 
 ## 🛠️ Development
 
