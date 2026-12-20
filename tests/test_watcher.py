@@ -34,6 +34,7 @@ def test_drift_direction_depends_on_method():
         ({"name": "a", "type": "column_drift"}, "needs a 'column'"),
         ({"name": "a", "type": "dataset_drift"}, "needs 'max_drift_share'"),
         ({"name": "a", "type": "dataset_drift", "max_drift_share": 0.3, "severity": "high"}, "severity must be"),
+        ({"name": "a", "type": "dataset_drift", "max_drift_share": 0.3, "owner": ["x"]}, "owner must be text"),
     ],
 )
 def test_invalid_alerts_are_rejected(alert, error):
@@ -50,7 +51,8 @@ def test_duplicate_alert_names_are_rejected():
 def test_alert_evaluation():
     monitor = DriftMonitor.__new__(DriftMonitor)
     monitor.alerts_cfg = [
-        {"name": "ds", "type": "dataset_drift", "max_drift_share": 0.3, "severity": "critical"},
+        {"name": "ds", "type": "dataset_drift", "max_drift_share": 0.3, "severity": "critical",
+         "owner": "ML team", "action": "Retrain within 2 days"},
         {"name": "a_drift", "type": "column_drift", "column": "a", "severity": "warning"},
         {"name": "b_drift", "type": "column_drift", "column": "b", "severity": "critical"},
     ]
@@ -61,6 +63,8 @@ def test_alert_evaluation():
     }
     fired = monitor._evaluate(columns, drift_share=1 / 3)
     assert [(a.name, a.severity) for a in fired] == [("ds", "critical"), ("a_drift", "warning")]
+    assert (fired[0].owner, fired[0].action) == ("ML team", "Retrain within 2 days")
+    assert (fired[1].owner, fired[1].action) == ("", "")                 # optional
 
 
 def _evidently_available() -> bool:
@@ -91,12 +95,20 @@ def test_watcher_end_to_end(tmp_path: Path):
     data = json.loads((project / "reports/watcher/latest_alerts.json").read_text())
     assert data["status"] == "critical"
     assert {a["name"] for a in data["alerts"]} == {"dataset_drift", "monthly_charges_drift"}
+    assert all(a["owner"] and a["action"] for a in data["alerts"])      # from the sample YAML
+    assert "owner: ML team" in drifted.stdout
     assert (project / "reports/watcher/latest_drift_report.html").stat().st_size > 0
 
 
 @pytest.mark.parametrize("content, error", [
     ("current_data: { path: data/live_data.parquet }\n", "'reference_data.path' is missing"),
     ("reference_data: [unterminated\n", "is not valid YAML"),
+    ("reference_data: bad\ncurrent_data: { path: x.parquet }\n", "'reference_data.path' is missing"),
+    ("reference_data: { path: a.parquet }\ncurrent_data: { path: b.parquet }\nalerts: { name: bad }\n",
+     "'alerts' must be a list"),
+    ("reference_data: { path: a.parquet }\ncurrent_data: { path: b.parquet }\nalerts: [bad]\n",
+     "alerts[0] must be a mapping"),
+    ("- just a list\n", "expected a mapping"),
 ])
 def test_config_errors_exit_with_2(tmp_path: Path, content: str, error: str):
     """A broken config means 'could not run' (2), never 'critical drift' (1)."""

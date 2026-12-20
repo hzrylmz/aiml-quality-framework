@@ -41,6 +41,19 @@ report:
 
 **Partial runs.** When only part of the gate runs (`-k`, `-m` or `--deselect` leave tests out, a single file or test is selected, or `-x` stops the run early), the decision is flagged as `PARTIAL RUN` in the terminal and in every report, and the reports are written to `partial_report.*` instead. `latest_report.*`, the timestamped copies and the run history are left untouched, so a quick `pytest -k age_range` can never publish a misleading GO. The next full run deletes `partial_report.*`. In JSON, `partial_run` (true / false) and `partial_reasons` tell you which kind of run it was.
 
+**Decision by stage.** Next to the overall decision, every report gives the decision of each stage on its own: `data_quality`, `business_rules`, `model_gate` (and `other` for plain pytest tests), each `GO`, `CONDITIONAL GO`, `NO-GO` or `NOT RUN` when all its tests were skipped. In JSON: `stages`. A reviewer sees at a glance whether the data or the model held the release back.
+
+**Evidence.** Every report records what the decision was made on, so it can be traced back later (in JSON: `evidence`; in HTML and Markdown: an Evidence section at the end):
+
+| Item | What is recorded |
+|---|---|
+| Rules, data, model, production model, train / test files | Path, SHA-256 fingerprint and size; "not found" when missing. The same fingerprint means the same bytes |
+| Code | Git commit and branch, and whether there were uncommitted changes (nothing outside a git repository) |
+| Versions | Python, the project template version (`.aiml-quality.json`), pandas, numpy, scikit-learn, Great Expectations, pytest |
+| Command | The pytest command that produced the report |
+
+Fingerprinting reads each file once; collecting the evidence can never fail the run. Keep the reports (CI artifacts, or `keep_last`) to keep the trail.
+
 `report.language` controls the HTML / Markdown reports and the terminal summary. The JSON `decision` field is always one of `GO`, `CONDITIONAL GO` or `NO-GO`, regardless of language; `decision_label` contains the translated label.
 
 ## Severity
@@ -129,7 +142,8 @@ Built-in custom rules:
 
 | `function` | What it checks | `params` |
 |---|---|---|
-| `no_future_dates` | No date after today in the given columns (row level); any time today is fine. Values that are not dates are not checked: use a GX rule such as `expect_column_values_to_not_be_null` for that | `columns: [...]` |
+| `no_future_dates` | No date after today in the given columns (row level); any time today is fine. Values that are not dates are not checked here: use `valid_dates` for that | `columns: [...]` |
+| `valid_dates` | Every value that is present is a date: `not-a-date` or `2026-13-45` is a violation (row level). Missing values are left to a not-null rule. Each value is read on its own, so different valid formats in one column (`2026-01-01`, `2026-01-02T12:30:00Z`) are all dates; every date rule and check reads dates this way | `columns: [...]` |
 | `min_class_ratio` | Every class of the target is at least `min_ratio` of the rows. Only classes present in the data are counted: a class that is missing entirely is caught by `expect_column_distinct_values_to_equal_set` | `column`, `min_ratio` |
 | `freshness` | The newest date in a column is at most `max_age_days` old: catches a stale extract, such as a stuck ETL job or an old file delivered as new. Counted in calendar days from the day the gate runs, so a rerun on the same data months later fails | `column`, `max_age_days` |
 
@@ -173,6 +187,7 @@ model_gate:
   test_path: null
   test_size: 0.3                    # ...otherwise the dataset is split
   random_state: 42
+  time_column: null                 # null = random split; a date column = split by time
 ```
 
 ### Check types
@@ -183,10 +198,12 @@ model_gate:
 | `train_test_gap` | Overfitting: relative degradation from train to test | `metrics: [...]`, `max_relative_degradation` |
 | `feature_drift` | Feature distribution shift between train and test (PSI). A column with no values in train or test fails: there is nothing to compare | `max_psi`, `columns`, `bins` |
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
+| `period_performance` | Performance bound in every time period of the test set: a model that is fine on average can be getting worse in the newest months. Periods that are too small or where the metric cannot be computed are listed as not measured; a test row without a valid date in the column is an error, so no row drops out silently | `metric`, `min_value` and / or `max_value`, `period` (`M` month, default; `Q` quarter; `Y` year), `column` (default `time_column`), `min_period_size` (default 30) |
 | `segment_performance` | Performance bound in every categorical segment. Segments smaller than `min_segment_size` or where the metric cannot be computed (e.g. `roc_auc` with one class) are listed as not measured; `SKIPPED` if no segment can be measured | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
-| `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap` |
+| `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap`, `segments`, `min_segment_size` (default 30) |
 | `train_test_overlap` | Test rows that also appear in the train set (contamination), which make the test scores look better than they are. Matched on `id_columns` (the same customer on both sides), or on every column when left out (duplicated records). Uses the data before `drop_columns`, so ID columns the model does not see can be used | `id_columns`, `max_overlap_ratio` (default 0) |
+| `business_cost` | What the model's decisions cost at the production `threshold` (binary only). Fails when the model costs as much as acting on no row or on every row, or more than `max_cost_per_row`. Reports the cheapest threshold | `cost_false_positive`, `cost_false_negative`, `cost_true_positive` / `cost_true_negative` (default 0; a benefit is negative), `threshold` (default 0.5), `max_cost_per_row`, `split` |
 | `calibration` | Predicted probabilities match observed rates: Expected Calibration Error over equal-width probability bins (binary only). The HTML report draws it as a calibration chart with the bins as a table. | `max_ece`, `bins` (default 10), `split` |
 
 **Metrics by `task_type`:**
@@ -214,6 +231,44 @@ A metric that does not fit the task type (e.g. `roc_auc` for regression) stops t
       params: { metrics: [roc_auc], max_relative_degradation: 0.15 }
       severity: CONDITIONAL GO
 ```
+
+### Business cost and the threshold
+
+Accuracy and AUC treat every error the same; the business does not. For churn, a false positive is a retention offer to a customer who would have stayed (cheap), a false negative is a customer lost without an offer (expensive). `business_cost` prices each outcome and checks the model at the threshold it will use in production:
+
+```yaml
+    - name: cost_of_errors
+      type: business_cost
+      params:
+        cost_false_positive: 10
+        cost_false_negative: 30
+        threshold: 0.3            # probability >= 0.3 -> act (e.g. send an offer)
+      severity: CONDITIONAL GO
+```
+
+- The model must cost less per row than both trivial policies: acting on no row and acting on every row. A model that does not beat them adds nothing, however good its AUC.
+- `max_cost_per_row` adds a budget. A benefit is a negative cost: `cost_true_positive: -50` for a customer kept.
+- The report gives the cost per row and in total, the counts of each outcome, both policies, and the threshold with the lowest cost on the test set. Use that to choose `threshold`; it is computed on the test set, so treat it as a guide rather than a tuned value.
+
+On the sample data with a false negative at 100 and a false positive at 10, the default threshold of 0.5 costs 23.22 per row, more than sending an offer to every customer (7.65): the check fails and reports that a threshold of 0.061 would cost 6.58. With the default costs (10 / 30) and threshold 0.3 it costs 4.90, against 7.05 and 7.65 for the two policies; the cheapest threshold is 0.2759 (4.43). The cheapest threshold is exact: every distinct probability of the test set is tried, and the suggested value is a short number between 0 and 1 that gives exactly that cost when you set it as `threshold`.
+
+### Splitting by time
+
+By default the dataset is split at random. A model is used differently: trained on the past and run on the future. Set `time_column` and the newest `test_size` share of the rows becomes the test set, every train row older than every test row (rows on the cutoff date all go to the test set, so the test share can come out above `test_size` when many rows share a date). `test_size` must be between 0 and 1. `train_sample_model.py` uses the same split, so retrain after changing it. When `train_path` and `test_path` are both given, those files are the train and test sets and `time_column` does not split anything; the sample trainer fits on the train file too.
+
+```yaml
+model_gate:
+  time_column: signup_date
+  checks:
+    - name: performance_by_month
+      type: period_performance
+      params: { metric: roc_auc, min_value: 0.60, period: M }
+      severity: CONDITIONAL GO
+```
+
+A random split can hide what changes over time. On the sample data, a random split gives GO (roc_auc 0.726), while a split by `signup_date` gives NO-GO with five failed checks: the newest customers have a short tenure the model never saw in training (`tenure_months` PSI 6.4), roc_auc drops to 0.69 (its lower bound under 0.65), the overfitting gap grows to 16%, calibration slips just over its limit (ECE 0.052) and the `monthly` segment falls to roc_auc 0.54. That is the gate doing its job: the sample data was not built to stay stable over time.
+
+The time column needs a valid date in every row; it is usually in `drop_columns` too, as the model should not use it. `period_performance` groups the test set by month (`M`), quarter (`Q`) or year (`Y`) and lists the periods in time order. Without `time_column` it can still group by any date column (`column: last_activity_date`), but with a random split every period mixes past and future rows.
 
 ### Confidence intervals
 
@@ -262,6 +317,18 @@ A model can clear every fixed threshold and still be worse than the one already 
 
 Until `models/production_model.pkl` exists (the first release) the check is `SKIPPED` with that reason. After each release, copy the model that went live there: `cp models/selected_model.pkl models/production_model.pkl`. The report shows each metric for both models and the relative change.
 
+
+**By segment.** A new model can be better overall and still worse for one group of customers: the overall score averages it away. Add `segments` and every segment of at least `min_segment_size` rows is compared too:
+
+```yaml
+      params:
+        metrics: [roc_auc, accuracy]
+        max_relative_degradation: 0.02
+        confidence: 0.95
+        segments: [contract_type]
+```
+
+Segments have fewer rows, so their intervals are wide (±5 to ±30% on the sample data). Holding each segment to the overall rule would fail almost every model, so a segment fails only when it is **clearly worse**: even the optimistic end of its interval (with `confidence`), or its score (without), is more than `max_relative_degradation` below production. The report lists every segment with both scores, the change and its interval; segments that are too small, or where the metric cannot be computed, are listed as not measured. Use `confidence` with `segments`: without it, a small segment's score alone decides.
 ### Regression and multiclass models
 
 `configs/examples/` has a ready `model_gate` block for each, built on the same sample data:
@@ -349,6 +416,8 @@ alerts:
     type: dataset_drift
     max_drift_share: 0.3                  # more than 30% of the columns drifted
     severity: critical
+    owner: ML team                        # optional: who responds
+    action: Compare the drift report with the last release; retrain or roll back within 2 days
   - name: target_drift
     type: column_drift
     column: churn
@@ -369,6 +438,13 @@ alerts:
 | `column_drift` | The column has drifted | `column`, optional `method`, `threshold` |
 
 `severity` is `critical` or `warning`. Alert names must be unique; a wrong type, severity or column stops the run with a clear message.
+
+**Owner and action.** An alert nobody owns tends to be ignored. Give each alert an `owner` (a team or a role) and an `action` (the first step to take). Both are optional text; they are printed under the alert and written to `latest_alerts.json`, so whoever reads the alert in a scheduler mail or a CI log knows who acts and how:
+
+```text
+[watcher] ALERT [critical] dataset_drift: 4 of 7 columns drifted (57% > 30%): age, monthly_charges, ...
+[watcher]       owner: ML team | action: Compare the drift report with the last release; retrain or roll back within 2 days
+```
 
 **Output.** `reports/watcher/latest_drift_report.html` is Evidently's interactive report (self-contained, works offline). `latest_alerts.json` has the `status` (`ok`, `warning` or `critical`), the alerts, and the method, threshold, score and drift flag of every column.
 

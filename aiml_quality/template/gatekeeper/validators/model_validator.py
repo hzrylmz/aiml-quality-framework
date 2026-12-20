@@ -12,10 +12,12 @@ Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     feature_drift        Feature distribution shift between train and test (PSI)
     label_drift          Target distribution shift (PSI)
     segment_performance  Performance bound (min_value / max_value) per categorical segment
+    period_performance   Performance bound per time period (month, quarter, year) of the test set
     leakage              A single column predicting the target suspiciously well (data leakage)
     calibration          Predicted probabilities match observed rates (ECE); binary only
     production_comparison  The new model is not worse than the one in production
     train_test_overlap   Test rows (or IDs) that also appear in the train set (contamination)
+    business_cost        Cost of the model's errors at the production threshold; binary only
 
 performance and production_comparison take an optional `confidence` (e.g. 0.95): the test rows
 are resampled with replacement (bootstrap) and the threshold is applied to the pessimistic end of
@@ -41,6 +43,7 @@ from sklearn import metrics as skm
 from gatekeeper.validators.result import NotApplicable, ValidationResult
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
+from shared.dates import parse_dates
 
 # metric name -> (function, needs probabilities, higher is better)
 METRICS: dict[str, tuple[Callable, bool, bool]] = {
@@ -85,6 +88,55 @@ def psi(expected: pd.Series, actual: pd.Series, bins: int = 10) -> float:
         a = actual.astype(str).value_counts(normalize=True).reindex(cats, fill_value=0)
     e, a = np.clip(e.to_numpy(float), 1e-4, None), np.clip(a.to_numpy(float), 1e-4, None)
     return float(np.sum((a - e) * np.log(a / e)))
+
+
+def split_data(df: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(train_df, test_df) of one dataset, shared by the Gatekeeper and train_sample_model.py.
+
+    Without time_column: a random split (test_size, random_state).
+    With time_column: the newest test_size share of the rows is the test set and every
+    train row is older, like a model trained on the past and used on the future.
+    """
+    test_size = cfg.get("test_size", 0.3)
+    if not isinstance(test_size, (int, float)) or not 0 < test_size < 1:
+        raise ValueError(f"model_gate.test_size must be between 0 and 1 (e.g. 0.3), got {test_size!r}")
+    time_column = cfg.get("time_column")
+    if not time_column:
+        test_df = df.sample(frac=test_size, random_state=cfg.get("random_state", 42))
+        return df.drop(test_df.index), test_df
+    if time_column not in df.columns:
+        raise ValueError(f"time_column {time_column!r} is not a column of the data")
+    times = parse_dates(df[time_column])
+    if times.isna().any():
+        raise ValueError(f"time_column {time_column!r} has {int(times.isna().sum())} missing or invalid dates")
+    ordered = times.sort_values(kind="stable")
+    cutoff = ordered.iloc[len(ordered) - max(1, round(len(ordered) * test_size))]
+    test = times >= cutoff                     # rows on the cutoff date all go to test: no date on both sides
+    if test.all():
+        raise ValueError(f"Cannot split by {time_column!r}: too few distinct dates")
+    return df[~test], df[test]
+
+
+def _non_finite(value: Any, path: str = "params") -> str | None:
+    """The path of the first NaN / infinity in a (nested) params value, else None."""
+    if isinstance(value, float) and not np.isfinite(value):
+        return path
+    if isinstance(value, dict):
+        return next((p for k, v in value.items() if (p := _non_finite(v, f"{path}.{k}"))), None)
+    if isinstance(value, (list, tuple)):
+        return next((p for i, v in enumerate(value) if (p := _non_finite(v, f"{path}[{i}]"))), None)
+    return None
+
+
+def load_splits(df: pd.DataFrame | None, cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(train_df, test_df) as declared in model_gate: the train_path / test_path files when both
+    are given, otherwise split_data() of the dataset. Shared by the Gatekeeper and
+    train_sample_model.py, so the model is trained on exactly the train set that is checked."""
+    if cfg.get("train_path") and cfg.get("test_path"):
+        return DataLoader(cfg["train_path"]).load(), DataLoader(cfg["test_path"]).load()
+    if df is None:
+        raise ValueError("No dataset to split: give the dataset or model_gate.train_path / test_path")
+    return split_data(df, cfg)
 
 
 class ModelValidator:
@@ -139,17 +191,13 @@ class ModelValidator:
 
     def raw_splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
         """(train_df, test_df) with every column, ids and dates included.
-        Without separate files, the same split as train_sample_model.py is used."""
+        Without separate files, split_data() splits the dataset (as train_sample_model.py does)."""
         if self._raw_splits is None:
             cfg = self.config
-            if cfg.get("train_path") and cfg.get("test_path"):
-                train_df = DataLoader(cfg["train_path"]).load()
-                test_df = DataLoader(cfg["test_path"]).load()
-            else:
-                df = self._df if self._df is not None else DataLoader("data/processed_data.parquet").load()
-                test_df = df.sample(frac=cfg.get("test_size", 0.3), random_state=cfg.get("random_state", 42))
-                train_df = df.drop(test_df.index)
-            self._raw_splits = (train_df, test_df)
+            df = self._df
+            if df is None and not (cfg.get("train_path") and cfg.get("test_path")):
+                df = DataLoader("data/processed_data.parquet").load()
+            self._raw_splits = load_splits(df, cfg)
         return self._raw_splits
 
     def splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -245,6 +293,12 @@ class ModelValidator:
         low, high = np.quantile(samples, [alpha, 1 - alpha])
         return float(low), float(high)
 
+    def require_proba(self, metric: str, preds: dict) -> None:
+        """A metric on probabilities with a model that gives none is a rule / model mismatch:
+        an error, not a group that 'could not be measured'."""
+        if METRICS[metric][1] and preds["proba"] is None:
+            raise ValueError(f"'{metric}' requires the model to implement predict_proba()")
+
     def score_split(self, metric: str, split: str) -> float:
         p = self.predictions(split)
         return self.score(metric, p["y"], p["pred"], p["proba"])
@@ -255,8 +309,12 @@ class ModelValidator:
         fn = self._checks.get(check_type)
         if fn is None:
             raise ValueError(f"Unknown model check type: {check_type!r}. Available: {sorted(self._checks)}")
+        params = check_cfg.get("params") or {}
+        bad = _non_finite(params)
+        if bad:
+            raise ValueError(f"{check_cfg['name']}: params must be finite numbers, got NaN / infinity at {bad}")
         try:
-            success, message, details = fn(self, **(check_cfg.get("params") or {}))
+            success, message, details = fn(self, **params)
         except NotApplicable as exc:
             return ValidationResult(check_cfg["name"], True, check_cfg.get("severity", "NO-GO"), str(exc), skipped=True)
         return ValidationResult(
@@ -366,6 +424,41 @@ def _label_drift(v: ModelValidator, max_psi: float = 0.1):
     return score <= max_psi, f"Target PSI={score} (threshold {max_psi})", {"psi": score, "max_psi": max_psi}
 
 
+def _grouped_performance(v, groups, metric, min_value, max_value, min_size, what: str):
+    """Shared by segment_performance and period_performance. groups: {label: row positions in the test set}.
+    Groups that are too small or where the metric cannot be computed are listed as not measured;
+    NotApplicable when none can be measured."""
+    if min_value is None and max_value is None:
+        raise ValueError(f"{what}_performance needs min_value and / or max_value")
+    p = v.predictions("test")
+    v.require_proba(metric, p)
+    failures, details, not_measured = [], {}, {}
+    for label, idx in groups.items():
+        if len(idx) < min_size:
+            not_measured[label] = f"n={len(idx)} < min_{what}_size"
+            continue
+        proba = p["proba"][idx] if p["proba"] is not None else None
+        try:
+            value = round(v.score(metric, p["y"][idx], p["pred"][idx], proba), 4)
+        except ValueError as exc:      # e.g. roc_auc in a group with one class
+            not_measured[label] = str(exc)
+            continue
+        details[label] = {"n": int(len(idx)), metric: value}
+        if (min_value is not None and value < min_value) or (max_value is not None and value > max_value):
+            failures.append(f"{label}: {metric}={value} (n={len(idx)})")
+    if not details:
+        raise NotApplicable(f"No {what} could be measured: {not_measured or f'no {what}s'}")
+    bounds = " and ".join(b for b in (
+        f">= {min_value}" if min_value is not None else "", f"<= {max_value}" if max_value is not None else ""
+    ) if b)
+    message = "; ".join(failures) if failures else f"All {len(details)} measured {what}s have {metric} {bounds}"
+    if not_measured:
+        message += f" ({len(not_measured)} not measured)"
+    return not failures, message, {
+        f"{what}s": details, "not_measured": not_measured, "min_value": min_value, "max_value": max_value,
+    }
+
+
 @ModelValidator.register("segment_performance")
 def _segment_performance(
     v: ModelValidator,
@@ -376,37 +469,43 @@ def _segment_performance(
     min_segment_size: int = 30,
 ):
     """Every segment must reach min_value (e.g. roc_auc, r2) and / or stay under max_value (e.g. mae)."""
-    if min_value is None and max_value is None:
-        raise ValueError("segment_performance needs min_value and / or max_value")
     v.check_metric(metric)
     test = v.splits()[1]
-    p = v.predictions("test")
-    failures, details, not_measured = [], {}, {}
-    for col in columns or [c for c in v.cat_features if c in test.columns]:
-        for segment, idx in test.groupby(col, observed=True).indices.items():
-            if len(idx) < min_segment_size:
-                not_measured[f"{col}={segment}"] = f"n={len(idx)} < min_segment_size"
-                continue
-            proba = p["proba"][idx] if p["proba"] is not None else None
-            try:
-                value = round(v.score(metric, p["y"][idx], p["pred"][idx], proba), 4)
-            except ValueError as exc:      # e.g. roc_auc in a segment with one class
-                not_measured[f"{col}={segment}"] = str(exc)
-                continue
-            details[f"{col}={segment}"] = {"n": int(len(idx)), metric: value}
-            if (min_value is not None and value < min_value) or (max_value is not None and value > max_value):
-                failures.append(f"{col}={segment}: {metric}={value} (n={len(idx)})")
-    bounds = " and ".join(b for b in (
-        f">= {min_value}" if min_value is not None else "", f"<= {max_value}" if max_value is not None else ""
-    ) if b)
-    if not details:
-        raise NotApplicable(f"No segment could be measured: {not_measured or 'no segment columns'}")
-    message = "; ".join(failures) if failures else f"All {len(details)} measured segments have {metric} {bounds}"
-    if not_measured:
-        message += f" ({len(not_measured)} not measured)"
-    return not failures, message, {
-        "segments": details, "not_measured": not_measured, "min_value": min_value, "max_value": max_value,
+    groups = {
+        f"{col}={segment}": idx
+        for col in columns or [c for c in v.cat_features if c in test.columns]
+        for segment, idx in test.groupby(col, observed=True).indices.items()
     }
+    return _grouped_performance(v, groups, metric, min_value, max_value, min_segment_size, "segment")
+
+
+@ModelValidator.register("period_performance")
+def _period_performance(
+    v: ModelValidator,
+    metric: str,
+    min_value: float | None = None,
+    max_value: float | None = None,
+    column: str | None = None,
+    period: str = "M",
+    min_period_size: int = 30,
+):
+    """Every time period of the test set (period: M = month, Q = quarter, Y = year) must reach
+    min_value and / or stay under max_value: a model that is fine on average can still be
+    getting worse in the newest periods. column defaults to model_gate.time_column."""
+    v.check_metric(metric)
+    column = column or v.config.get("time_column")
+    if not column:
+        raise ValueError("period_performance needs a date column: set model_gate.time_column or params.column")
+    test = v.raw_splits()[1]
+    if column not in test.columns:
+        raise ValueError(f"period_performance: {column!r} is not a column of the test data")
+    dates = parse_dates(test[column])
+    invalid = int(dates.isna().sum())
+    if invalid:       # their rows would silently drop out of every period
+        raise ValueError(f"period_performance: {invalid} of {len(dates)} test rows have no valid date in {column!r}")
+    periods = dates.dt.to_period(period).reset_index(drop=True)
+    groups = {str(label): idx for label, idx in sorted(periods.groupby(periods).indices.items())}   # row positions
+    return _grouped_performance(v, groups, metric, min_value, max_value, min_period_size, "period")
 
 
 @ModelValidator.register("leakage")
@@ -416,21 +515,32 @@ def _leakage(v: ModelValidator, max_single_feature_auc: float = 0.95):
         raise NotApplicable("Only applies to binary classification")
     train = v.splits()[0]
     y = train[v.label]
-    scores = {}
+    if y.nunique() < 2:
+        raise ValueError("leakage: the train target has a single class, single-column AUC cannot be computed")
+    scores, empty = {}, []
     for col in v.features(train).columns:
         x = train[col]
         if not pd.api.types.is_numeric_dtype(x):
             x = x.astype(str).map(y.groupby(x.astype(str)).mean())  # target mean encoding
+        if x.isna().all():
+            empty.append(col)
+            continue
         x = x.fillna(x.median())
-        auc = skm.roc_auc_score(y, x)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            auc = float(skm.roc_auc_score(y, x))
+        if not np.isfinite(auc):
+            raise ValueError(f"leakage: AUC of {col!r} cannot be computed")
         scores[col] = round(max(auc, 1 - auc), 4)
+    if not scores:
+        raise ValueError(f"leakage: no column could be measured (no values: {empty})")
     suspicious = {c: s for c, s in scores.items() if s > max_single_feature_auc}
     worst = max(scores, key=scores.get)
     message = (
         f"Suspected leakage (single-column AUC > {max_single_feature_auc}): {suspicious}" if suspicious
         else f"Strongest single column: {worst} AUC={scores[worst]}"
     )
-    return not suspicious, message, {"single_feature_auc": scores, "max": max_single_feature_auc}
+    return not suspicious, message, {"single_feature_auc": scores, "no_values": empty, "max": max_single_feature_auc}
 
 
 @ModelValidator.register("calibration")
@@ -477,6 +587,8 @@ def _production_comparison(
     split: str = "test",
     confidence: float | None = None,
     n_bootstrap: int = 1000,
+    segments: list[str] | None = None,
+    min_segment_size: int = 30,
 ):
     """The new model must not be worse than the model in production on the same data.
 
@@ -484,38 +596,85 @@ def _production_comparison(
     pessimistic end of the relative change must stay within max_relative_degradation
     (a non-inferiority test): a lucky test split cannot hide a worse model.
 
+    With segments (columns, e.g. [contract_type]) every segment of at least min_segment_size rows
+    is compared too: a better overall score can hide a segment that got worse. Segments are small,
+    so their intervals are wide: a segment fails only when it is clearly worse, i.e. even the
+    optimistic end of its interval (with confidence) or its score (without) is beyond the margin.
+
     Skipped while there is no production model (first release). After a release,
     copy the model that went live to production_model_path.
     """
     if not metrics:
         raise ValueError("production_comparison needs at least one metric")
+    for metric in metrics:
+        v.check_metric(metric)
     path = v.resolve(production_model_path)
     if not path.exists():
         raise NotApplicable(f"No production model at {production_model_path} yet: nothing to compare with")
     production = v.load(path)
-    new_p, prod_p = v.predictions(split), v.predict(production, split)
-    failures, lines, details = [], [], {}
-    for metric in metrics:
+    new_all, prod_all = v.predictions(split), v.predict(production, split)
+
+    def subset(p: dict, idx) -> dict:
+        return {k: (None if a is None else a[idx]) for k, a in p.items()}
+
+    def compare(metric: str, idx=None, segment: bool = False) -> dict:
+        new_p, prod_p = (new_all, prod_all) if idx is None else (subset(new_all, idx), subset(prod_all, idx))
         new = v.score(metric, new_p["y"], new_p["pred"], new_p["proba"])
         old = v.score(metric, prod_p["y"], prod_p["pred"], prod_p["proba"])
-        higher_better = METRICS[metric][2]
-        sign = 1 if higher_better else -1
+        sign = 1 if METRICS[metric][2] else -1
         change = (new - old) / abs(old or 1e-9) * sign   # > 0 means better
-        details[metric] = {"new": round(new, 4), "production": round(old, 4), "relative_change": round(change, 4)}
-        worst, text = change, f"{change:+.1%}"
+        out = {"new": round(new, 4), "production": round(old, 4), "relative_change": round(change, 4)}
+        worst = best = change
+        text = f"{change:+.1%}"
         if confidence is not None:
             pairs = v.bootstrap(metric, new_p, prod_p, n_bootstrap=n_bootstrap)
             changes = (pairs[:, 0] - pairs[:, 1]) / np.maximum(np.abs(pairs[:, 1]), 1e-9) * sign
             worst, best = v.interval(changes, confidence)
-            details[metric]["change_interval"] = [round(worst, 4), round(best, 4)]
+            out["change_interval"] = [round(worst, 4), round(best, 4)]
             text += f", {confidence:.0%} CI {worst:+.1%} to {best:+.1%}"
-        lines.append(f"{metric}: new {new:.4f} vs production {old:.4f} ({text})")
-        if -worst > max_relative_degradation:
+        out["text"] = f"new {new:.4f} vs production {old:.4f} ({text})"
+        # overall: not worse even at the pessimistic end; a segment: clearly worse fails
+        out["worse"] = -(best if segment else worst) > max_relative_degradation
+        return out
+
+    for metric in metrics:
+        v.require_proba(metric, new_all)
+        v.require_proba(metric, prod_all)
+    # segment membership of the same split the scores come from
+    raw_split = v.raw_splits()[0 if split == "train" else 1].reset_index(drop=True) if segments else None
+    failures, lines, details, not_measured = [], [], {}, {}
+    for metric in metrics:
+        overall = compare(metric)
+        lines.append(f"{metric}: {overall.pop('text')}")
+        if overall.pop("worse"):
             failures.append(lines[-1])
+        details[metric] = overall
+        for col in segments or []:
+            if col not in raw_split.columns:
+                raise ValueError(f"production_comparison: segment column {col!r} is not in the {split} data")
+            for segment, idx in raw_split.groupby(col, observed=True).indices.items():
+                label = f"{col}={segment}"
+                if len(idx) < min_segment_size:
+                    not_measured[label] = f"n={len(idx)} < min_segment_size"
+                    continue
+                try:
+                    result = compare(metric, idx, segment=True)
+                except ValueError as exc:          # e.g. roc_auc in a segment with one class
+                    not_measured[f"{label} {metric}"] = str(exc)
+                    continue
+                text, worse = result.pop("text"), result.pop("worse")
+                details[metric].setdefault("segments", {})[label] = {"n": int(len(idx)), **result}
+                if worse:
+                    failures.append(f"{label} {metric}: {text}")
     message = "; ".join(failures or lines)
+    if segments and not failures:
+        measured = len(next(iter(details.values())).get("segments", {}))
+        message += f"; no segment worse ({measured} compared" + (f", {len(not_measured)} not measured)" if not_measured else ")")
     details.update({"production_model_path": production_model_path, "max_relative_degradation": max_relative_degradation})
     if confidence is not None:
         details.update({"confidence": confidence, "n_bootstrap": n_bootstrap})
+    if segments:
+        details["not_measured"] = not_measured
     return not failures, message, details
 
 
@@ -536,8 +695,12 @@ def _train_test_overlap(v: ModelValidator, id_columns: list[str] | None = None, 
         raise NotApplicable("The test set is empty")
     train_keys, test_keys = train[keys].copy(), test[keys].copy()
     for c in keys:      # the same ID read as int in one file and float in the other: 2 == 2.0
-        if pd.api.types.is_numeric_dtype(train_keys[c]) and pd.api.types.is_numeric_dtype(test_keys[c]):
-            train_keys[c], test_keys[c] = train_keys[c].astype("float64"), test_keys[c].astype("float64")
+        a, b = train_keys[c], test_keys[c]
+        if not (pd.api.types.is_numeric_dtype(a) and pd.api.types.is_numeric_dtype(b)) or a.dtype == b.dtype:
+            continue
+        whole = all((s.dropna() % 1 == 0).all() for s in (a, b) if pd.api.types.is_float_dtype(s))
+        target = "Int64" if whole else "float64"   # whole numbers stay exact integers (large IDs)
+        train_keys[c], test_keys[c] = a.astype(target), b.astype(target)
     train_hash = set(pd.util.hash_pandas_object(train_keys, index=False))
     in_train = pd.util.hash_pandas_object(test_keys, index=False).isin(train_hash).to_numpy()
     overlap, rows = int(in_train.sum()), len(test)
@@ -551,4 +714,93 @@ def _train_test_overlap(v: ModelValidator, id_columns: list[str] | None = None, 
     return success, message, {
         "matched_on": keys, "test_rows": rows, "overlapping_rows": overlap,
         "overlap_ratio": round(ratio, 6), "max_overlap_ratio": max_overlap_ratio, "sample": sample,
+    }
+
+
+@ModelValidator.register("business_cost")
+def _business_cost(
+    v: ModelValidator,
+    cost_false_positive: float,
+    cost_false_negative: float,
+    cost_true_positive: float = 0.0,
+    cost_true_negative: float = 0.0,
+    threshold: float = 0.5,
+    max_cost_per_row: float | None = None,
+    split: str = "test",
+):
+    """What the model's decisions cost at the threshold it will use in production.
+
+    Each test row is a decision: positive when the probability is >= threshold. A cost per
+    outcome (a benefit as a negative cost) gives the cost per row. The model must cost less than
+    both trivial policies, acting on no row and acting on every row, and at most max_cost_per_row
+    when given. The threshold with the lowest cost on the test set is reported to help choose one.
+    """
+    if v.task_type != "binary":
+        raise NotApplicable("Only applies to binary classification")
+    if not 0 < threshold < 1:
+        raise ValueError(f"threshold must be between 0 and 1, got {threshold!r}")
+    p = v.predictions(split)
+    if p["proba"] is None:
+        raise ValueError("'business_cost' requires the model to implement predict_proba()")
+    classes = getattr(v.model, "classes_", None)
+    positive = classes[1] if classes is not None and len(classes) == 2 else 1
+    actual = p["y"] == positive
+    proba = p["proba"].astype(float)
+    if not np.isfinite(proba).all():
+        raise ValueError(f"business_cost: the model returned {int((~np.isfinite(proba)).sum())} NaN / infinite probabilities")
+    costs = (cost_true_positive, cost_false_positive, cost_false_negative, cost_true_negative)
+
+    def outcome(decide):
+        tp, fp = int((decide & actual).sum()), int((decide & ~actual).sum())
+        fn, tn = int((~decide & actual).sum()), int((~decide & ~actual).sum())
+        per_row = (tp * costs[0] + fp * costs[1] + fn * costs[2] + tn * costs[3]) / len(actual)
+        return per_row, {"tp": tp, "fp": fp, "fn": fn, "tn": tn}
+
+    cost, counts = outcome(proba >= threshold)
+    act_on_none, _ = outcome(np.zeros(len(actual), bool))
+    act_on_all, _ = outcome(np.ones(len(actual), bool))
+    # Exact cheapest threshold: every distinct probability is a candidate (act when proba >= it)
+    order = np.argsort(-proba, kind="stable")
+    ranked, hits = proba[order], actual[order]
+    last = np.r_[np.nonzero(np.diff(ranked))[0], len(ranked) - 1]     # last row of each distinct value
+    tp, fp = np.cumsum(hits)[last], np.cumsum(~hits)[last]
+    positives, n = int(actual.sum()), len(actual)
+    curve = (tp * costs[0] + fp * costs[1] + (positives - tp) * costs[2] + (n - positives - fp) * costs[3]) / n
+    best = int(np.argmin(curve))
+    best_cost = float(curve[best])
+    # The cheapest decisions hold for any threshold between this probability and the next lower
+    # one: suggest a short number inside that range, inside (0, 1), that gives exactly this cost.
+    upper = float(ranked[last][best])
+    lower = float(ranked[last][best + 1]) if best + 1 < len(last) else 0.0
+    middle = (upper + lower) / 2
+    best_threshold = middle
+    for digits in range(2, 10):
+        candidate = round(middle, digits)
+        if lower < candidate <= upper and 0 < candidate < 1:
+            best_threshold = candidate
+            break
+    if not 0 < best_threshold < 1 or act_on_none < best_cost:
+        best_threshold, best_cost = None, min(act_on_none, best_cost)
+
+    problems = []
+    baseline = min(act_on_none, act_on_all)
+    if cost >= baseline:
+        cheaper = "acting on no row" if act_on_none <= act_on_all else "acting on every row"
+        problems.append(f"costs {cost:.2f} per row, not less than {cheaper} ({baseline:.2f})")
+    if max_cost_per_row is not None and cost > max_cost_per_row:
+        problems.append(f"costs {cost:.2f} per row > {max_cost_per_row}")
+    lowest = (f"lowest cost {best_cost:.2f} at threshold {best_threshold}" if best_threshold is not None
+              else f"lowest cost {best_cost:.2f} by acting on no row")
+    summary = (
+        f"{cost:.2f} per row at threshold {threshold} (act on none {act_on_none:.2f}, act on all "
+        f"{act_on_all:.2f}); {lowest}"
+    )
+    message = ("; ".join(problems) + " | " + summary) if problems else summary
+    return not problems, message, {
+        "threshold": threshold, "cost_per_row": round(cost, 4), "total_cost": round(cost * len(actual), 2),
+        "counts": counts, "act_on_none": round(act_on_none, 4), "act_on_all": round(act_on_all, 4),
+        "best_threshold": best_threshold, "best_cost_per_row": round(best_cost, 4),
+        "costs": {"true_positive": costs[0], "false_positive": costs[1],
+                  "false_negative": costs[2], "true_negative": costs[3]},
+        "max_cost_per_row": max_cost_per_row,
     }

@@ -109,7 +109,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Karar : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 16 passed, 11 skipped in 1.50s ========================
+======================== 16 passed, 12 skipped in 1.50s ========================
 ```
 
 ### 🎬 Üç senaryoyu deneyin
@@ -117,7 +117,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Komut | Sonuç |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model henüz olmadığı için model testleri `SKIPPED` geçer. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model kontrolleri de çalışır (27 test); yalnızca canlıdaki modelle karşılaştırma, canlıda bir model olana kadar `SKIPPED` olur. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model kontrolleri de çalışır (28 test); yalnızca canlıdaki modelle karşılaştırma, canlıda bir model olana kadar `SKIPPED` olur. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır; veri zaten kapıdan geçemediği için model testleri `SKIPPED` olur. |
 
 ### 🔭 Watcher'ı deneyin
@@ -129,7 +129,7 @@ Canlıya çıktıktan sonra Watcher, canlı veriyi eğitim verisiyle karşılaş
 | `python create_sample_data.py --live` → `python -m watcher.run_monitoring` | 🟢 **OK**, çıkış kodu `0`. Aynı kitleden gelen yeni veride drift yoktur. |
 | `python create_sample_data.py --live --drift` → `python -m watcher.run_monitoring` | 🔴 **CRITICAL**, çıkış kodu `1`. Müşteriler yaşlanmış ve daha çok ödüyor: `age`, `monthly_charges` gibi kolonlarda drift yakalanır. |
 
-Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar `latest_alerts.json` dosyasına yazılır. Zamanlanmış bir iş olarak çalıştırın (cron, Airflow, Azure ML, GitHub Actions); çıkış kodu `1` kritik alarm demektir.
+Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar `latest_alerts.json` dosyasına yazılır. Zamanlanmış bir iş olarak çalıştırın (cron, Airflow, Azure ML, GitHub Actions); çıkış kodu `1` kritik alarm demektir. Her alarma bir sorumlu (`owner`) ve ilk adım (`action`) yazılabilir; alarmla birlikte basılır, böylece alarmı okuyan ne yapacağını bilir.
 
 ### 🔍 Verinizin profilini çıkarın
 
@@ -155,7 +155,7 @@ aiml-quality profile models/selected_model.pkl        # .pkl / .joblib bir model
 
 ### 📊 HTML rapor
 
-`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, son çalıştırmalar, ilgilenilmesi gerekenler, modelin kalibrasyon grafiği ve filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
+`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, aşama bazlı karar, son çalıştırmalar, ilgilenilmesi gerekenler, modelin kalibrasyon grafiği, filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller ve kanıt: kararın dayandığı veri, model ve kural dosyalarının parmak izleri, git commit'i ve kütüphane sürümleri. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML karar raporu önizlemesi" width="85%">
@@ -370,7 +370,7 @@ Sonra YAML'dan çağırın:
     severity: KOŞULLU GO
 ```
 
-Hazır özel kurallar: `no_future_dates` (ileri tarih yok), `min_class_ratio` (sınıf dengesi) ve `freshness` (en yeni kayıt en fazla `max_age_days` gün önce olmalı; takılan bir ETL'i ya da yeni diye gelen eski bir dosyayı yakalar).
+Hazır özel kurallar: `no_future_dates` (ileri tarih yok), `valid_dates` (dolu değerler gerçekten tarih), `min_class_ratio` (sınıf dengesi) ve `freshness` (en yeni kayıt en fazla `max_age_days` gün önce olmalı; takılan bir ETL'i ya da yeni diye gelen eski bir dosyayı yakalar).
 
 </details>
 
@@ -393,11 +393,13 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `train_test_gap` | Overfitting: train'den test'e göreli düşüş | `metrics: [roc_auc]`, `max_relative_degradation: 0.15` |
 | `feature_drift` | Train ile test arasında özellik dağılımı farkı (PSI) | `max_psi: 0.2` |
 | `label_drift` | Hedef dağılımı farkı (PSI) | `max_psi: 0.1` |
+| `period_performance` | Test setindeki her dönemde (ay, çeyrek, yıl) başarı sınırı; ortalama iyi olsa da son aylarda kötüleşen modeli yakalar | `metric: roc_auc`, `min_value: 0.6`, `period: M` (veya `Q`, `Y`) |
 | `segment_performance` | Her kategori segmentinde başarı sınırı | `metric: roc_auc`, `min_value: 0.6` veya `metric: mae`, `max_value: 15`, `columns: [region]` |
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
 | `train_test_overlap` | Test verisindeki satırlar veya ID'ler eğitim verisinde de var mı (contamination)? `id_columns` verilmezse satırın tamamı karşılaştırılır | `id_columns: [customer_id]`, `max_overlap_ratio: 0.0` |
+| `business_cost` | Canlıda kullanılacak eşikte modelin hatalarının maliyeti (yalnızca ikili). Model, "kimseye aksiyon alma" ve "herkese aksiyon al" stratejilerinden ucuz olmalı; raporda en düşük maliyetli eşik gösterilir | `cost_false_positive: 10`, `cost_false_negative: 30`, `threshold: 0.3`, `max_cost_per_row` |
 | `calibration` | Tahmin edilen olasılıklar gözlenen oranlarla örtüşüyor mu (ECE, yalnızca ikili); HTML raporda grafik olarak çizilir | `max_ece: 0.05`, `bins: 10` |
-| `production_comparison` | Yeni model, aynı test verisinde canlıdaki modelden kötü mü? Canlıda model yokken atlanır | `metrics: [roc_auc]`, `max_relative_degradation: 0.02`, `production_model_path`, `confidence: 0.95` (iki model aynı örneklemlerle karşılaştırılır) |
+| `production_comparison` | Yeni model, aynı test verisinde canlıdaki modelden kötü mü? Canlıda model yokken atlanır | `metrics: [roc_auc]`, `max_relative_degradation: 0.02`, `production_model_path`, `confidence: 0.95` (iki model aynı örneklemlerle karşılaştırılır), `segments: [contract_type]` (genel skor iyi olsa da açıkça kötüleşen segmenti yakalar) |
 
 Desteklenen metrikler: `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier`, `r2`, `mae`, `rmse`, `mape`.
 
@@ -415,7 +417,7 @@ model_gate:
 
 **Canlıdaki modelle karşılaştırma.** Bir sürüm canlıya çıktıktan sonra o modeli `models/production_model.pkl` olarak kopyalayın (`cp models/selected_model.pkl models/production_model.pkl`). Sonraki her model aynı test verisinde onunla karşılaştırılır; belirtilen paydan (varsayılan %2) fazla kötüyse karar NO-GO olur. Sabit eşikleri geçen ama canlıdakinden kötü olan bir model böylece yakalanır.
 
-Train ve test verisi ayrı dosyalardaysa `model_gate.train_path` ve `model_gate.test_path` alanlarını doldurun. Boş bırakılırsa veri `test_size` ve `random_state` değerlerine göre bölünür.
+Train ve test verisi ayrı dosyalardaysa `model_gate.train_path` ve `model_gate.test_path` alanlarını doldurun. Boş bırakılırsa veri `test_size` ve `random_state` değerlerine göre rastgele bölünür. `model_gate.time_column` bir tarih kolonu olarak verilirse veri zamana göre bölünür: en yeni `test_size` kadar satır test olur, eğitim satırlarının hepsi daha eskidir. Model gerçekte de geçmişle eğitilip gelecekte kullanılır; rastgele bölme zamanla değişeni gizleyebilir.
 
 Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon yazıp `@ModelValidator.register("tip_adi")` ile kaydedin. Fonksiyon `(başarılı_mı, mesaj, detaylar)` döndürmelidir.
 

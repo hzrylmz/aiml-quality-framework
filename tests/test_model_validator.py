@@ -293,3 +293,311 @@ def test_overlap_matches_int_and_float_ids(tmp_path: Path):
                             "train_path": str(tmp_path / "train.parquet"), "test_path": str(tmp_path / "test.parquet")})
         result = v.validate_check({"name": "o", "type": "train_test_overlap", "params": {"id_columns": ["id"]}})
         assert not result.success and result.details["overlapping_rows"] == 1, (dtype, result.message)
+
+
+# ---------------------------------------------------------------- time-based split and periods
+from gatekeeper.validators.model_validator import split_data  # noqa: E402
+
+
+def dated(n: int = 600) -> pd.DataFrame:
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame({"date": pd.Timestamp("2026-01-01") + pd.to_timedelta(rng.integers(0, 180, n), unit="D"),
+                       "x": rng.normal(size=n)})
+    return df.assign(y=(df["x"] + rng.normal(scale=0.5, size=n) > 0).astype(int))
+
+
+def test_split_by_time():
+    df = dated()
+    random_train, random_test = split_data(df, {"test_size": 0.3, "random_state": 42})
+    assert random_test.equals(df.sample(frac=0.3, random_state=42))        # unchanged without time_column
+
+    train, test = split_data(df, {"test_size": 0.3, "time_column": "date"})
+    assert train["date"].max() < test["date"].min()                        # the past trains, the future tests
+    assert len(train) + len(test) == len(df) and 0.25 < len(test) / len(df) < 0.35
+
+    with pytest.raises(ValueError, match="missing or invalid dates"):
+        split_data(df.assign(date=df["date"].where(df.index > 0)), {"time_column": "date"})
+    with pytest.raises(ValueError, match="too few distinct dates"):
+        split_data(df.assign(date=pd.Timestamp("2026-01-01")), {"time_column": "date"})
+    with pytest.raises(ValueError, match="not a column"):
+        split_data(df, {"time_column": "nope"})
+
+
+def test_period_performance_finds_the_period_that_got_worse():
+    df = dated()
+    late = df["date"] >= pd.Timestamp("2026-06-01")
+    df.loc[late, "y"] = np.random.default_rng(5).integers(0, 2, late.sum())  # the model stops working in June
+    cfg = {"model_path": "unused.pkl", "label": "y", "task_type": "binary", "time_column": "date",
+           "drop_columns": ["date"], "test_size": 0.5}
+    v = ModelValidator(cfg, df=df)
+    train = v.splits()[0]
+    v._model = LogisticRegression().fit(train[["x"]], train["y"])
+    v.features = lambda d: d[["x"]]
+
+    result = v.validate_check({"name": "p", "type": "period_performance",
+                               "params": {"metric": "roc_auc", "min_value": 0.7}})
+    assert not result.success and "2026-06" in result.message and "2026-04" not in result.message
+    assert list(result.details["periods"]) == sorted(result.details["periods"])  # in time order
+
+    quarters = v.validate_check({"name": "p", "type": "period_performance",
+                                 "params": {"metric": "roc_auc", "min_value": 0.5, "period": "Q"}})
+    assert set(quarters.details["periods"]) <= {"2026Q1", "2026Q2", "2026Q3"}
+
+    too_small = v.validate_check({"name": "p", "type": "period_performance",
+                                  "params": {"metric": "roc_auc", "min_value": 0.5, "min_period_size": 10_000}})
+    assert too_small.skipped and "No period could be measured" in too_small.message
+
+    v.config = {**cfg, "time_column": None}
+    with pytest.raises(ValueError, match="needs a date column"):
+        v.validate_check({"name": "p", "type": "period_performance", "params": {"metric": "roc_auc", "min_value": 0.5}})
+
+
+class ColumnScores:
+    """A stub model whose probabilities are a column of the frame (picklable: module level)."""
+
+    def __init__(self, column: str):
+        self.column = column
+
+    def predict(self, X):
+        return (X[self.column] > 0.5).astype(int).to_numpy()
+
+    def predict_proba(self, X):
+        p = X[self.column].to_numpy()
+        return np.c_[1 - p, p]
+
+
+def test_production_comparison_by_segment(tmp_path: Path):
+    """Overall within the margin, one segment clearly worse: the segment fails the check."""
+    import pickle
+
+    rng = np.random.default_rng(7)
+    n = 4000
+    seg = np.where(rng.uniform(size=n) < 0.8, "a", "b")
+    x = rng.normal(size=n)
+    y = (x + rng.normal(scale=1.0, size=n) > 0).astype(int)
+    sig = lambda z: 1 / (1 + np.exp(-z))  # noqa: E731
+    prod = sig(x + rng.normal(scale=0.8, size=n))                             # decent everywhere
+    new = np.where(seg == "a", sig(x + rng.normal(scale=0.3, size=n)),        # better on a,
+                   sig(x + rng.normal(scale=3.0, size=n)))                    # much worse on b
+    df = pd.DataFrame({"seg": seg, "prod": prod, "new": new, "y": y})
+    pickle.dump(ColumnScores("prod"), open(tmp_path / "prod.pkl", "wb"))
+    v = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary", "test_size": 0.5}, df=df)
+    v._model = ColumnScores("new")
+    v.features = lambda d: d[["prod", "new"]]
+    params = {"metrics": ["roc_auc"], "max_relative_degradation": 0.02,
+              "production_model_path": str(tmp_path / "prod.pkl")}
+
+    def check(**extra):
+        return v.validate_check({"name": "c", "type": "production_comparison", "params": {**params, **extra}})
+
+    assert check().success                                           # overall -1.2%: within 2%
+    by_segment = check(segments=["seg"])
+    assert not by_segment.success and "seg=b roc_auc" in by_segment.message and "seg=a" not in by_segment.message
+    assert by_segment.details["roc_auc"]["segments"]["seg=b"]["relative_change"] < -0.15
+
+    with_ci = check(segments=["seg"], confidence=0.95, n_bootstrap=200)
+    assert "seg=b roc_auc" in with_ci.message
+    assert with_ci.details["roc_auc"]["segments"]["seg=b"]["change_interval"][1] < -0.02  # clearly worse
+    assert "seg=a" not in with_ci.message
+
+    small = check(segments=["seg"], min_segment_size=10_000)
+    assert small.success and set(small.details["not_measured"]) == {"seg=a", "seg=b"}
+    with pytest.raises(ValueError, match="segment column 'nope'"):
+        check(segments=["nope"])
+
+
+def test_business_cost(tmp_path: Path):
+    # 10 rows: 4 positives. Probabilities chosen so that the counts at 0.5 are known.
+    proba = np.array([0.9, 0.8, 0.6, 0.3, 0.7, 0.4, 0.2, 0.1, 0.1, 0.05])
+    y = np.array(["yes", "yes", "yes", "yes", "no", "no", "no", "no", "no", "no"])
+    df = pd.DataFrame({"p": proba, "y": y})
+    v = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary", "test_size": 0.5}, df=df)
+    v._splits = (df, df)                      # score every row
+
+    class Model:
+        classes_ = np.array(["no", "yes"])    # the positive class is "yes"
+
+        def predict(self, X):
+            return np.where(X["p"] >= 0.5, "yes", "no")
+
+        def predict_proba(self, X):
+            return np.c_[1 - X["p"], X["p"]]
+
+    v._model = Model()
+    v.features = lambda d: d[["p"]]
+
+    def check(**params):
+        return v.validate_check({"name": "c", "type": "business_cost",
+                                 "params": {"cost_false_positive": 10, "cost_false_negative": 100, **params}})
+
+    at_half = check()                          # tp 3, fp 1, fn 1, tn 5 -> (10 + 100) / 10 = 11
+    assert at_half.details["counts"] == {"tp": 3, "fp": 1, "fn": 1, "tn": 5}
+    assert at_half.details["cost_per_row"] == 11.0
+    assert at_half.details["act_on_none"] == 40.0 and at_half.details["act_on_all"] == 6.0
+    assert not at_half.success and "acting on every row" in at_half.message   # 11 >= 6
+    best = at_half.details["best_threshold"]
+    assert 0.2 < best <= 0.3 and at_half.details["best_cost_per_row"] == 2.0  # all 4 caught, 2 false alarms (0.7, 0.4)
+
+    assert check(threshold=0.25).success
+    assert not check(threshold=0.25, max_cost_per_row=1.5).success     # it costs 2.0
+    benefit = check(threshold=0.25, cost_true_positive=-50)       # a caught positive earns 50
+    assert benefit.details["cost_per_row"] == round((4 * -50 + 2 * 10) / 10, 4)
+
+    with pytest.raises(ValueError, match="threshold must be between 0 and 1"):
+        check(threshold=50)
+    v.task_type = "regression"
+    assert check().skipped
+
+
+# ---------------------------------------------------------------- second QA round (next branch)
+def test_leakage_never_passes_on_nan(data):
+    df = binary_data(data).assign(empty=np.nan)
+    v = make_validator("binary", df, LogisticRegression())
+    v.features = lambda d: d[["x", "empty"]]
+    result = v.validate_check({"name": "l", "type": "leakage"})
+    assert result.success and result.details["no_values"] == ["empty"] and "x" in result.details["single_feature_auc"]
+    one_class = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary"}, df=df.assign(y=0))
+    one_class.features = lambda d: d[["x"]]
+    with pytest.raises(ValueError, match="single class"):
+        one_class.validate_check({"name": "l", "type": "leakage"})
+
+
+def test_non_finite_params_are_rejected(data):
+    v = make_validator("binary", binary_data(data), LogisticRegression())
+    for params in ({"min": {"accuracy": float("nan")}}, {"max_psi": float("inf")},
+                   {"cost_false_positive": float("nan"), "cost_false_negative": 1}):
+        check_type = "performance" if "min" in params else "feature_drift" if "max_psi" in params else "business_cost"
+        with pytest.raises(ValueError, match="finite numbers"):
+            v.validate_check({"name": "c", "type": check_type, "params": params})
+
+
+def test_business_cost_rejects_nan_probabilities_and_finds_the_exact_minimum():
+    df = pd.DataFrame({"p": [0.5001, 0.5002], "y": [0, 1]})
+    v = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary", "test_size": 0.5}, df=df)
+    v._splits = (df, df)
+    v._model = ColumnScores("p")
+    v.features = lambda d: d[["p"]]
+    exact = v.validate_check({"name": "c", "type": "business_cost", "params": {
+        "cost_false_positive": 10, "cost_false_negative": 10, "threshold": 0.5002}})
+    assert exact.details["cost_per_row"] == 0.0 and exact.details["best_cost_per_row"] == 0.0
+    assert 0.5001 < exact.details["best_threshold"] <= 0.5002
+
+    def cost_at(threshold):
+        return v.validate_check({"name": "c", "type": "business_cost", "params": {
+            "cost_false_positive": 10, "cost_false_negative": 10, "threshold": threshold}}).details
+
+    # The suggestion is usable as it is printed and gives the cost it promises (QA F03 / F05)
+    edges = pd.DataFrame({"p": [0.0, 1.0], "y": [0, 1]})
+    v._splits, _ = (edges, edges), v._pred_cache.clear()
+    suggested = cost_at(0.5)["best_threshold"]
+    assert 0 < suggested < 1 and cost_at(suggested)["cost_per_row"] == 0.0
+    rng = np.random.default_rng(9)
+    noisy = pd.DataFrame({"p": rng.uniform(size=600), "y": rng.integers(0, 2, 600)})
+    noisy["p"] = (noisy["p"] + noisy["y"]) / 2
+    v._splits, _ = (noisy, noisy), v._pred_cache.clear()
+    first = v.validate_check({"name": "c", "type": "business_cost", "params": {
+        "cost_false_positive": 10, "cost_false_negative": 30, "threshold": 0.5}}).details
+    again = v.validate_check({"name": "c", "type": "business_cost", "params": {
+        "cost_false_positive": 10, "cost_false_negative": 30, "threshold": first["best_threshold"]}}).details
+    assert again["cost_per_row"] == first["best_cost_per_row"]
+    assert str(first["best_threshold"]) in f"{first['best_threshold']}" and len(str(first["best_threshold"])) <= 8
+
+    nan = pd.DataFrame({"p": [0.9, np.nan], "y": [1, 0]})
+    v._splits, _ = (nan, nan), v._pred_cache.clear()
+    with pytest.raises(ValueError, match="NaN / infinite probabilities"):
+        v.validate_check({"name": "c", "type": "business_cost",
+                          "params": {"cost_false_positive": 1, "cost_false_negative": 1}})
+
+
+def test_missing_predict_proba_is_an_error_not_a_skip(data):
+    class PredictOnly:
+        def predict(self, X):
+            return (X["x"] > 0).astype(int).to_numpy()
+
+    df = dated()
+    v = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary", "time_column": "date",
+                        "drop_columns": ["date"], "cat_features": []}, df=df.assign(seg="a"))
+    v._model = PredictOnly()
+    v.features = lambda d: d[["x"]]
+    for check in ({"type": "segment_performance", "params": {"metric": "roc_auc", "min_value": 0.5, "columns": ["seg"]}},
+                  {"type": "period_performance", "params": {"metric": "roc_auc", "min_value": 0.5}}):
+        with pytest.raises(ValueError, match="requires the model to implement predict_proba"):
+            v.validate_check({"name": "c", **check})
+
+
+def test_period_performance_rejects_invalid_dates():
+    df = dated()
+    cfg = {"model_path": "x", "label": "y", "task_type": "binary", "drop_columns": ["date"], "test_size": 0.5}
+    v = ModelValidator(cfg, df=df)
+    train, test = v.raw_splits()
+    test = test.assign(date=test["date"].astype(object))
+    test.iloc[:5, test.columns.get_loc("date")] = "invalid"
+    v._raw_splits, v._splits = (train, test), (v.prepare(train), v.prepare(test))
+    v._model = LogisticRegression().fit(train[["x"]], train["y"])
+    v.features = lambda d: d[["x"]]
+    with pytest.raises(ValueError, match="5 of .* test rows have no valid date"):
+        v.validate_check({"name": "p", "type": "period_performance",
+                          "params": {"metric": "accuracy", "min_value": 0.5, "column": "date"}})
+
+
+def test_production_segments_follow_the_compared_split(tmp_path: Path):
+    import pickle
+
+    train = pd.DataFrame({"seg": ["vulnerable"] * 40 + ["majority"] * 60, "y": [1] * 40 + [0] * 60})
+    train = train.assign(new=np.where(train["seg"] == "vulnerable", 0.0, 0.0), prod=np.where(train["y"] == 1, 0.9, 0.1))
+    test = pd.DataFrame({"seg": ["a"] * 50 + ["b"] * 50, "y": [1, 0] * 50, "new": [0.9, 0.1] * 50, "prod": [0.9, 0.1] * 50})
+    pickle.dump(ColumnScores("prod"), open(tmp_path / "prod.pkl", "wb"))
+    v = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary"})
+    v._raw_splits = v._splits = (train, test)
+    v._model = ColumnScores("new")
+    v.features = lambda d: d[["new", "prod"]]
+    result = v.validate_check({"name": "c", "type": "production_comparison", "params": {
+        "metrics": ["accuracy"], "split": "train", "segments": ["seg"], "max_relative_degradation": 0.5,
+        "production_model_path": str(tmp_path / "prod.pkl")}})
+    assert set(result.details["accuracy"]["segments"]) == {"seg=vulnerable", "seg=majority"}
+    assert not result.success and "seg=vulnerable accuracy" in result.message
+
+
+def test_overlap_keeps_large_integer_ids_exact(tmp_path: Path):
+    pd.DataFrame({"id": [9007199254740992], "x": [0.1], "y": [0]}).to_parquet(tmp_path / "train.parquet")
+    pd.DataFrame({"id": [9007199254740993.0], "x": [0.2], "y": [1]}).astype({"id": "float64"})  # (float cannot hold it)
+    pd.DataFrame({"id": [9007199254740993], "x": [0.2], "y": [1]}).to_parquet(tmp_path / "test.parquet")
+    v = ModelValidator({"model_path": "x", "label": "y", "train_path": str(tmp_path / "train.parquet"),
+                        "test_path": str(tmp_path / "test.parquet")})
+    assert v.validate_check({"name": "o", "type": "train_test_overlap", "params": {"id_columns": ["id"]}}).success
+    whole_float = pd.DataFrame({"id": [9007199254740992.0], "x": [0.2], "y": [1]})
+    whole_float.to_parquet(tmp_path / "test.parquet")
+    v = ModelValidator({"model_path": "x", "label": "y", "train_path": str(tmp_path / "train.parquet"),
+                        "test_path": str(tmp_path / "test.parquet")})
+    assert not v.validate_check({"name": "o", "type": "train_test_overlap", "params": {"id_columns": ["id"]}}).success
+
+
+def test_invalid_test_size_is_rejected():
+    for size in (0, -0.1, 1, 1.5, "0.3"):
+        with pytest.raises(ValueError, match="test_size must be between 0 and 1"):
+            split_data(dated(), {"test_size": size, "time_column": "date"})
+
+
+def test_separate_files_are_what_the_sample_trainer_fits_on(tmp_path: Path):
+    """The trainer used to split the dataset even when train_path / test_path were given."""
+    import pickle
+    import shutil
+    import subprocess
+
+    import yaml
+
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    subprocess.run([sys.executable, "create_sample_data.py"], cwd=project, check=True, capture_output=True)
+    df = pd.read_parquet(project / "data" / "processed_data.parquet")
+    df.iloc[:800].assign(age=30).to_parquet(project / "data" / "train.parquet")
+    df.iloc[800:].assign(age=60).to_parquet(project / "data" / "test.parquet")
+    rules_file = project / "configs" / "gatekeeper_rules.yaml"
+    rules = yaml.safe_load(rules_file.read_text())
+    rules["model_gate"].update(train_path="data/train.parquet", test_path="data/test.parquet")
+    rules_file.write_text(yaml.safe_dump(rules, sort_keys=False))
+    subprocess.run([sys.executable, "train_sample_model.py"], cwd=project, check=True, capture_output=True)
+    model = pickle.load(open(project / "models" / "selected_model.pkl", "rb"))
+    imputer = model.named_steps["prep"].named_transformers_["num"]
+    age = list(imputer.feature_names_in_).index("age")
+    assert imputer.statistics_[age] == 30          # fitted on the train file only, never on the test file

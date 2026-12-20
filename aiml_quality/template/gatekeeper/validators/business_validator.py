@@ -22,6 +22,7 @@ from typing import Any, Callable
 import pandas as pd
 
 from gatekeeper.validators.result import ValidationResult
+from shared.dates import parse_dates
 
 RuleFn = Callable[..., "pd.Series | tuple[bool, str]"]
 
@@ -115,10 +116,18 @@ def no_future_dates(df: pd.DataFrame, columns: list[str]) -> pd.Series:
     today = pd.Timestamp.now().normalize()
     mask = pd.Series(True, index=df.index)
     for col in columns:
-        values = pd.to_datetime(df[col], errors="coerce")
-        if values.dt.tz is not None:
-            values = values.dt.tz_localize(None)
+        values = parse_dates(df[col])
         mask &= values.isna() | (values.dt.normalize() <= today)
+    return mask
+
+
+@BusinessValidator.register("valid_dates")
+def valid_dates(df: pd.DataFrame, columns: list[str]) -> pd.Series:
+    """Every value that is present in the given columns must be a date (row level).
+    Missing values are left to a not-null rule; "not-a-date" or "2026-13-45" are violations."""
+    mask = pd.Series(True, index=df.index)
+    for col in columns:
+        mask &= df[col].isna() | parse_dates(df[col]).notna()
     return mask
 
 
@@ -137,10 +146,7 @@ def min_class_ratio(df: pd.DataFrame, column: str, min_ratio: float) -> tuple[bo
 @BusinessValidator.register("freshness")
 def freshness(df: pd.DataFrame, column: str, max_age_days: float) -> tuple[bool, str]:
     """The newest date in a column must be at most max_age_days old (stale data check)."""
-    values = pd.to_datetime(df[column], errors="coerce")
-    if values.dt.tz is not None:
-        values = values.dt.tz_localize(None)
-    newest = values.max()
+    newest = parse_dates(df[column]).max()
     if pd.isna(newest):
         return False, f"'{column}' has no valid dates"
     age = max((pd.Timestamp.now().normalize() - newest.normalize()).days, 0)   # calendar days

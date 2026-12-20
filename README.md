@@ -107,7 +107,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Decision : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 16 passed, 11 skipped in 1.50s ========================
+======================== 16 passed, 12 skipped in 1.50s ========================
 ```
 
 ### 🎬 Try three scenarios
@@ -115,7 +115,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Command | Result |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. There is no model yet, so the model tests are `SKIPPED`. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. The model checks run too (27 tests); only the comparison with the production model is `SKIPPED` until one exists. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. The model checks run too (28 tests); only the comparison with the production model is `SKIPPED` until one exists. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught; the model tests are `SKIPPED` because the data already failed. |
 
 ### 🔭 Try the Watcher
@@ -127,7 +127,7 @@ After going live, the Watcher compares production data with the training data. I
 | `python create_sample_data.py --live` → `python -m watcher.run_monitoring` | 🟢 **OK**, exit code `0`. A new batch from the same population does not drift. |
 | `python create_sample_data.py --live --drift` → `python -m watcher.run_monitoring` | 🔴 **CRITICAL**, exit code `1`. Older customers paying more: `age`, `monthly_charges` and more have drifted. |
 
-Evidently's drift report is written to `reports/watcher/latest_drift_report.html`, the alerts to `latest_alerts.json`. Run it on a schedule (cron, Airflow, Azure ML, GitHub Actions); exit code `1` means a critical alert.
+Evidently's drift report is written to `reports/watcher/latest_drift_report.html`, the alerts to `latest_alerts.json`. Run it on a schedule (cron, Airflow, Azure ML, GitHub Actions); exit code `1` means a critical alert. Each alert can name its `owner` and first `action`, printed with the alert, so the person reading it knows what to do.
 
 ### 🔍 Profile your data
 
@@ -153,7 +153,7 @@ The suggested rules describe the data **as it is today, including any errors it 
 
 ### 📊 The HTML report
 
-Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, recent runs, what needs attention, the model's calibration chart, and every check with filters, search and expandable details. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
+Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, the decision of each stage, recent runs, what needs attention, the model's calibration chart, every check with filters, search and expandable details, and the evidence: fingerprints of the data, model and rules, the git commit and library versions the decision was made on. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML decision report preview" width="85%">
