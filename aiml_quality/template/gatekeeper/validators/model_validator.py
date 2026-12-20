@@ -538,6 +538,8 @@ def _production_comparison(
     split: str = "test",
     confidence: float | None = None,
     n_bootstrap: int = 1000,
+    segments: list[str] | None = None,
+    min_segment_size: int = 30,
 ):
     """The new model must not be worse than the model in production on the same data.
 
@@ -545,38 +547,81 @@ def _production_comparison(
     pessimistic end of the relative change must stay within max_relative_degradation
     (a non-inferiority test): a lucky test split cannot hide a worse model.
 
+    With segments (columns, e.g. [contract_type]) every segment of at least min_segment_size rows
+    is compared too: a better overall score can hide a segment that got worse. Segments are small,
+    so their intervals are wide: a segment fails only when it is clearly worse, i.e. even the
+    optimistic end of its interval (with confidence) or its score (without) is beyond the margin.
+
     Skipped while there is no production model (first release). After a release,
     copy the model that went live to production_model_path.
     """
     if not metrics:
         raise ValueError("production_comparison needs at least one metric")
+    for metric in metrics:
+        v.check_metric(metric)
     path = v.resolve(production_model_path)
     if not path.exists():
         raise NotApplicable(f"No production model at {production_model_path} yet: nothing to compare with")
     production = v.load(path)
-    new_p, prod_p = v.predictions(split), v.predict(production, split)
-    failures, lines, details = [], [], {}
-    for metric in metrics:
+    new_all, prod_all = v.predictions(split), v.predict(production, split)
+
+    def subset(p: dict, idx) -> dict:
+        return {k: (None if a is None else a[idx]) for k, a in p.items()}
+
+    def compare(metric: str, idx=None, segment: bool = False) -> dict:
+        new_p, prod_p = (new_all, prod_all) if idx is None else (subset(new_all, idx), subset(prod_all, idx))
         new = v.score(metric, new_p["y"], new_p["pred"], new_p["proba"])
         old = v.score(metric, prod_p["y"], prod_p["pred"], prod_p["proba"])
-        higher_better = METRICS[metric][2]
-        sign = 1 if higher_better else -1
+        sign = 1 if METRICS[metric][2] else -1
         change = (new - old) / abs(old or 1e-9) * sign   # > 0 means better
-        details[metric] = {"new": round(new, 4), "production": round(old, 4), "relative_change": round(change, 4)}
-        worst, text = change, f"{change:+.1%}"
+        out = {"new": round(new, 4), "production": round(old, 4), "relative_change": round(change, 4)}
+        worst = best = change
+        text = f"{change:+.1%}"
         if confidence is not None:
             pairs = v.bootstrap(metric, new_p, prod_p, n_bootstrap=n_bootstrap)
             changes = (pairs[:, 0] - pairs[:, 1]) / np.maximum(np.abs(pairs[:, 1]), 1e-9) * sign
             worst, best = v.interval(changes, confidence)
-            details[metric]["change_interval"] = [round(worst, 4), round(best, 4)]
+            out["change_interval"] = [round(worst, 4), round(best, 4)]
             text += f", {confidence:.0%} CI {worst:+.1%} to {best:+.1%}"
-        lines.append(f"{metric}: new {new:.4f} vs production {old:.4f} ({text})")
-        if -worst > max_relative_degradation:
+        out["text"] = f"new {new:.4f} vs production {old:.4f} ({text})"
+        # overall: not worse even at the pessimistic end; a segment: clearly worse fails
+        out["worse"] = -(best if segment else worst) > max_relative_degradation
+        return out
+
+    raw_test = v.raw_splits()[1].reset_index(drop=True) if segments else None
+    failures, lines, details, not_measured = [], [], {}, {}
+    for metric in metrics:
+        overall = compare(metric)
+        lines.append(f"{metric}: {overall.pop('text')}")
+        if overall.pop("worse"):
             failures.append(lines[-1])
+        details[metric] = overall
+        for col in segments or []:
+            if col not in raw_test.columns:
+                raise ValueError(f"production_comparison: segment column {col!r} is not in the test data")
+            for segment, idx in raw_test.groupby(col, observed=True).indices.items():
+                label = f"{col}={segment}"
+                if len(idx) < min_segment_size:
+                    not_measured[label] = f"n={len(idx)} < min_segment_size"
+                    continue
+                try:
+                    result = compare(metric, idx, segment=True)
+                except ValueError as exc:          # e.g. roc_auc in a segment with one class
+                    not_measured[f"{label} {metric}"] = str(exc)
+                    continue
+                text, worse = result.pop("text"), result.pop("worse")
+                details[metric].setdefault("segments", {})[label] = {"n": int(len(idx)), **result}
+                if worse:
+                    failures.append(f"{label} {metric}: {text}")
     message = "; ".join(failures or lines)
+    if segments and not failures:
+        measured = len(next(iter(details.values())).get("segments", {}))
+        message += f"; no segment worse ({measured} compared" + (f", {len(not_measured)} not measured)" if not_measured else ")")
     details.update({"production_model_path": production_model_path, "max_relative_degradation": max_relative_degradation})
     if confidence is not None:
         details.update({"confidence": confidence, "n_bootstrap": n_bootstrap})
+    if segments:
+        details["not_measured"] = not_measured
     return not failures, message, details
 
 

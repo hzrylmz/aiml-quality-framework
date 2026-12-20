@@ -350,3 +350,57 @@ def test_period_performance_finds_the_period_that_got_worse():
     v.config = {**cfg, "time_column": None}
     with pytest.raises(ValueError, match="needs a date column"):
         v.validate_check({"name": "p", "type": "period_performance", "params": {"metric": "roc_auc", "min_value": 0.5}})
+
+
+class ColumnScores:
+    """A stub model whose probabilities are a column of the frame (picklable: module level)."""
+
+    def __init__(self, column: str):
+        self.column = column
+
+    def predict(self, X):
+        return (X[self.column] > 0.5).astype(int).to_numpy()
+
+    def predict_proba(self, X):
+        p = X[self.column].to_numpy()
+        return np.c_[1 - p, p]
+
+
+def test_production_comparison_by_segment(tmp_path: Path):
+    """Overall within the margin, one segment clearly worse: the segment fails the check."""
+    import pickle
+
+    rng = np.random.default_rng(7)
+    n = 4000
+    seg = np.where(rng.uniform(size=n) < 0.8, "a", "b")
+    x = rng.normal(size=n)
+    y = (x + rng.normal(scale=1.0, size=n) > 0).astype(int)
+    sig = lambda z: 1 / (1 + np.exp(-z))  # noqa: E731
+    prod = sig(x + rng.normal(scale=0.8, size=n))                             # decent everywhere
+    new = np.where(seg == "a", sig(x + rng.normal(scale=0.3, size=n)),        # better on a,
+                   sig(x + rng.normal(scale=3.0, size=n)))                    # much worse on b
+    df = pd.DataFrame({"seg": seg, "prod": prod, "new": new, "y": y})
+    pickle.dump(ColumnScores("prod"), open(tmp_path / "prod.pkl", "wb"))
+    v = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary", "test_size": 0.5}, df=df)
+    v._model = ColumnScores("new")
+    v.features = lambda d: d[["prod", "new"]]
+    params = {"metrics": ["roc_auc"], "max_relative_degradation": 0.02,
+              "production_model_path": str(tmp_path / "prod.pkl")}
+
+    def check(**extra):
+        return v.validate_check({"name": "c", "type": "production_comparison", "params": {**params, **extra}})
+
+    assert check().success                                           # overall -1.2%: within 2%
+    by_segment = check(segments=["seg"])
+    assert not by_segment.success and "seg=b roc_auc" in by_segment.message and "seg=a" not in by_segment.message
+    assert by_segment.details["roc_auc"]["segments"]["seg=b"]["relative_change"] < -0.15
+
+    with_ci = check(segments=["seg"], confidence=0.95, n_bootstrap=200)
+    assert "seg=b roc_auc" in with_ci.message
+    assert with_ci.details["roc_auc"]["segments"]["seg=b"]["change_interval"][1] < -0.02  # clearly worse
+    assert "seg=a" not in with_ci.message
+
+    small = check(segments=["seg"], min_segment_size=10_000)
+    assert small.success and set(small.details["not_measured"]) == {"seg=a", "seg=b"}
+    with pytest.raises(ValueError, match="segment column 'nope'"):
+        check(segments=["nope"])

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Split by time:** `model_gate.time_column` (default `null`, a random split as before). With a date column, the newest `test_size` share of the rows is the test set and every train row is older, as when the model is trained on the past and used on the future. `train_sample_model.py` and the Gatekeeper now share one split function (`split_data`), so they cannot drift apart.
+- **Champion-challenger by segment:** `production_comparison` takes `segments` (e.g. `[contract_type]`) and compares the new and the production model inside every segment of at least `min_segment_size` rows, so a better overall score cannot hide a segment that got worse. Segments are small and their intervals wide, so a segment fails only when it is clearly worse (even the optimistic end of its interval is beyond `max_relative_degradation`). On in the default rules.
 - **Performance per period:** the new `period_performance` check applies a metric bound to every month, quarter or year of the test set (`period: M | Q | Y`, `min_period_size`), so a model that is fine on average but getting worse in the newest periods is caught. Included as a commented example in the default rules.
 
 ## 0.5.0

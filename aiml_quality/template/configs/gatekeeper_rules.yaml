@@ -243,4 +243,5 @@ model_gate:
         metrics: [roc_auc, accuracy]
         max_relative_degradation: 0.02     # at most 2% worse than production
         confidence: 0.95                   # ... even at the pessimistic end of the 95% interval
+        segments: [contract_type]          # and no segment clearly worse than in production
       severity: NO-GO

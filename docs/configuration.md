@@ -187,7 +187,7 @@ model_gate:
 | `period_performance` | Performance bound in every time period of the test set: a model that is fine on average can be getting worse in the newest months. Periods that are too small or where the metric cannot be computed are listed as not measured | `metric`, `min_value` and / or `max_value`, `period` (`M` month, default; `Q` quarter; `Y` year), `column` (default `time_column`), `min_period_size` (default 30) |
 | `segment_performance` | Performance bound in every categorical segment. Segments smaller than `min_segment_size` or where the metric cannot be computed (e.g. `roc_auc` with one class) are listed as not measured; `SKIPPED` if no segment can be measured | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
-| `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap` |
+| `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap`, `segments`, `min_segment_size` (default 30) |
 | `train_test_overlap` | Test rows that also appear in the train set (contamination), which make the test scores look better than they are. Matched on `id_columns` (the same customer on both sides), or on every column when left out (duplicated records). Uses the data before `drop_columns`, so ID columns the model does not see can be used | `id_columns`, `max_overlap_ratio` (default 0) |
 | `calibration` | Predicted probabilities match observed rates: Expected Calibration Error over equal-width probability bins (binary only). The HTML report draws it as a calibration chart with the bins as a table. | `max_ece`, `bins` (default 10), `split` |
 
@@ -282,6 +282,18 @@ A model can clear every fixed threshold and still be worse than the one already 
 
 Until `models/production_model.pkl` exists (the first release) the check is `SKIPPED` with that reason. After each release, copy the model that went live there: `cp models/selected_model.pkl models/production_model.pkl`. The report shows each metric for both models and the relative change.
 
+
+**By segment.** A new model can be better overall and still worse for one group of customers: the overall score averages it away. Add `segments` and every segment of at least `min_segment_size` rows is compared too:
+
+```yaml
+      params:
+        metrics: [roc_auc, accuracy]
+        max_relative_degradation: 0.02
+        confidence: 0.95
+        segments: [contract_type]
+```
+
+Segments have fewer rows, so their intervals are wide (±5 to ±30% on the sample data). Holding each segment to the overall rule would fail almost every model, so a segment fails only when it is **clearly worse**: even the optimistic end of its interval (with `confidence`), or its score (without), is more than `max_relative_degradation` below production. The report lists every segment with both scores, the change and its interval; segments that are too small, or where the metric cannot be computed, are listed as not measured. Use `confidence` with `segments`: without it, a small segment's score alone decides.
 ### Regression and multiclass models
 
 `configs/examples/` has a ready `model_gate` block for each, built on the same sample data:
