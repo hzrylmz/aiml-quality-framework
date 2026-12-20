@@ -7,6 +7,19 @@
 - **Business cost and threshold:** the new `business_cost` check (binary) prices each outcome (`cost_false_positive`, `cost_false_negative`, optional `cost_true_positive` / `cost_true_negative`, a benefit as a negative cost) and checks the model at the production `threshold`: it must cost less than acting on no row and acting on every row, and at most `max_cost_per_row` if given. The report shows the cheapest threshold on the test set. In the default rules with example costs.
 - **Evidence and decision by stage in every report:** JSON (`evidence`, `stages`), HTML and Markdown now record what the decision was made on: SHA-256 fingerprints of the rules, data, model, production model and train / test files, the git commit, branch and uncommitted changes, library versions and the command; and the decision of each stage on its own (`GO`, `CONDITIONAL GO`, `NO-GO` or `NOT RUN`). New template file `shared/evidence.py` (added by `aiml-quality upgrade`).
 - **Watcher alert owner and action:** each alert can name an `owner` and an `action` (optional text). They are printed under the alert and written to `latest_alerts.json`. The sample `watcher_alerts.yaml` fills them in.
+- **Fixes from a second independent QA review of this release:**
+  - Every number in a model check's `params` must be finite: a `.nan` threshold, cost or limit is an error (a NaN minimum used to pass a model with accuracy 0).
+  - `leakage` raises when the train target has one class or no column can be measured, instead of passing with AUC NaN.
+  - `business_cost` rejects NaN probabilities, and its cheapest threshold is exact (every distinct probability is tried) instead of a 0.01 grid.
+  - A metric on probabilities with a model that has no `predict_proba()` is an error in `segment_performance`, `period_performance` and `production_comparison`, not a skipped group.
+  - `period_performance` raises when test rows have no valid date, instead of leaving them out.
+  - `production_comparison` with `split: train` groups segments by the train rows (it used the test rows' segments).
+  - `train_sample_model.py` trains on `train_path` when train / test files are given (it split the dataset and could train on the test rows). The Gatekeeper and the trainer share `load_splits()`.
+  - The evidence is fingerprinted when the run starts; a data, model or rules file that changes during the run is a NO-GO error (`files_unchanged_during_run`). A part of the evidence that cannot be collected no longer drops the rest and is shown in every report format.
+  - `train_test_overlap` keeps large integer IDs exact when one file has them as whole-number floats.
+  - `test_size` must be between 0 and 1.
+  - Watcher: wrong types in a valid YAML file (e.g. `reference_data: bad`, `alerts: {name: bad}`) exit with `2` and a clear message.
+  - New built-in business rule `valid_dates`: present values must be dates. `no_future_dates` does not check that.
 - **Performance per period:** the new `period_performance` check applies a metric bound to every month, quarter or year of the test set (`period: M | Q | Y`, `min_period_size`), so a model that is fine on average but getting worse in the newest periods is caught. Included as a commented example in the default rules.
 
 ## 0.5.0

@@ -112,3 +112,20 @@ def test_new_data_needs_only_yaml(tmp_path: Path):
                          cwd=project, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout[-1500:]
     assert "example rule for the sample data" in run.stdout
+
+
+def test_a_file_changed_during_the_run_is_no_go(tmp_path: Path):
+    """The evidence is fingerprinted at the start; a data file rewritten mid-run is a NO-GO error."""
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    subprocess.run([sys.executable, "create_sample_data.py"], cwd=project, check=True, capture_output=True)
+    (project / "gatekeeper" / "tests" / "test_99_mutate.py").write_text(
+        "import pandas as pd\n\ndef test_mutate():\n"
+        "    p = 'data/processed_data.parquet'\n    pd.read_parquet(p).assign(age=150).to_parquet(p)\n"
+    )
+    run = subprocess.run([sys.executable, "-m", "pytest", "gatekeeper/tests", "-q", "-p", "no:cacheprovider"],
+                         cwd=project, capture_output=True, text=True)
+    assert run.returncode == 1, run.stdout[-1500:]
+    data = json.loads((project / "reports/gatekeeper/latest_report.json").read_text())
+    assert data["decision"] == "NO-GO" and data["evidence"]["changed_during_run"] == ["data"]
+    assert any(r["name"] == "files_unchanged_during_run" and r["outcome"] == "error" for r in data["results"])

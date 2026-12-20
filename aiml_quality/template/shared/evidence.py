@@ -48,8 +48,9 @@ def git_state(root: Path) -> dict[str, Any] | None:
 def versions(root: Path) -> dict[str, str]:
     out = {"python": platform.python_version()}
     try:
-        out["aiml-quality (project template)"] = json.loads((root / ".aiml-quality.json").read_text())["version"]
-    except (OSError, ValueError, KeyError):
+        manifest = json.loads((root / ".aiml-quality.json").read_text())
+        out["aiml-quality (project template)"] = str(manifest["version"])
+    except (OSError, ValueError, KeyError, TypeError):
         pass
     for name in LIBRARIES:
         try:
@@ -59,23 +60,41 @@ def versions(root: Path) -> dict[str, str]:
     return out
 
 
-def collect(rules: dict[str, Any], root: Path, command: list[str]) -> dict[str, Any]:
+def tracked_files(rules: dict[str, Any]) -> dict[str, str]:
+    """{role: path} of the files a decision depends on."""
     model_gate = rules.get("model_gate") or {}
-    files = {"rules": RULES_FILE, "data": (rules.get("dataset") or {}).get("path")}
-    files["model"] = model_gate.get("model_path")
+    files = {"rules": RULES_FILE, "data": (rules.get("dataset") or {}).get("path"), "model": model_gate.get("model_path")}
     for check in model_gate.get("checks") or []:
         if check.get("type") == "production_comparison":
             files["production_model"] = (check.get("params") or {}).get("production_model_path", "models/production_model.pkl")
     if model_gate.get("train_path") and model_gate.get("test_path"):
         files["train_data"], files["test_data"] = model_gate["train_path"], model_gate["test_path"]
+    return {k: v for k, v in files.items() if v}
 
+
+def fingerprints(rules: dict[str, Any], root: Path) -> dict[str, dict[str, Any]]:
     def resolve(p: str) -> Path:
         path = Path(p)
         return path if path.is_absolute() else root / path
 
-    return {
-        "files": {k: {**fingerprint(resolve(v)), "path": v} for k, v in files.items() if v},
-        "code": git_state(root),
-        "versions": versions(root),
-        "command": " ".join(["pytest", *command]),
-    }
+    return {k: {**fingerprint(resolve(v)), "path": v} for k, v in tracked_files(rules).items()}
+
+
+def changed_files(before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]]) -> list[str]:
+    """Roles whose file differs between two fingerprintings (changed, created or deleted)."""
+    return [k for k in before if before[k].get("sha256") != (after.get(k) or {}).get("sha256")]
+
+
+def collect(rules: dict[str, Any], root: Path, command: list[str]) -> dict[str, Any]:
+    """Every part is collected on its own: one that fails is reported under 'errors', the rest is kept."""
+    evidence: dict[str, Any] = {"command": " ".join(["pytest", *command])}
+    errors: dict[str, str] = {}
+    for key, fn in (("files", lambda: fingerprints(rules, root)), ("code", lambda: git_state(root)),
+                    ("versions", lambda: versions(root))):
+        try:
+            evidence[key] = fn()
+        except Exception as exc:  # noqa: BLE001 - evidence must never stop the run
+            errors[key] = f"{type(exc).__name__}: {exc}"
+    if errors:
+        evidence["errors"] = errors
+    return evidence

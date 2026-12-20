@@ -17,6 +17,7 @@ To add a custom rule:
 
 from __future__ import annotations
 
+import warnings
 from typing import Any, Callable
 
 import pandas as pd
@@ -119,6 +120,19 @@ def no_future_dates(df: pd.DataFrame, columns: list[str]) -> pd.Series:
         if values.dt.tz is not None:
             values = values.dt.tz_localize(None)
         mask &= values.isna() | (values.dt.normalize() <= today)
+    return mask
+
+
+@BusinessValidator.register("valid_dates")
+def valid_dates(df: pd.DataFrame, columns: list[str]) -> pd.Series:
+    """Every value that is present in the given columns must be a date (row level).
+    Missing values are left to a not-null rule; "not-a-date" or "2026-13-45" are violations."""
+    mask = pd.Series(True, index=df.index)
+    for col in columns:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")          # mixed formats are parsed one by one
+            parsed = pd.to_datetime(df[col], errors="coerce")
+        mask &= df[col].isna() | parsed.notna()
     return mask
 
 

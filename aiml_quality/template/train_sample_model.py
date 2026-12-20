@@ -26,7 +26,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
 from gatekeeper.rules import load_rules
-from gatekeeper.validators.model_validator import split_data
+from gatekeeper.validators.model_validator import load_splits
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
 
@@ -36,12 +36,13 @@ def main() -> None:
     cfg = rules["model_gate"]
     df = DataLoader(rules["dataset"]["path"]).load()
 
-    # Same split as the Gatekeeper (random, or by time_column) -> the model never sees the test set
-    train_df, test_df = split_data(df, cfg)
+    # The same train / test sets as the Gatekeeper (train_path / test_path, or the dataset split
+    # at random or by time_column) -> the model never sees the test set
+    train_df, test_df = load_splits(df, cfg)
 
-    drop = [c for c in cfg.get("drop_columns", []) if c in df.columns] + [cfg["label"]]
-    cat_cols = [c for c in cfg.get("cat_features", []) if c in df.columns]
-    num_cols = [c for c in df.columns if c not in drop and c not in cat_cols]
+    drop = [c for c in cfg.get("drop_columns", []) if c in train_df.columns] + [cfg["label"]]
+    cat_cols = [c for c in cfg.get("cat_features", []) if c in train_df.columns]
+    num_cols = [c for c in train_df.columns if c not in drop and c not in cat_cols]
 
     task = cfg.get("task_type", "binary")
     forest = RandomForestRegressor if task == "regression" else RandomForestClassifier

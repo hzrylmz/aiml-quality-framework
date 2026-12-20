@@ -63,6 +63,22 @@ def is_drifted(method: str, score: float, threshold: float) -> bool:
     return score <= threshold if "p_value" in method else score >= threshold
 
 
+def _validate_shape(config: Any, where: str) -> None:
+    """Wrong types in a valid YAML file are config errors (exit 2), not crashes."""
+    if not isinstance(config, dict):
+        raise ValueError(f"{where}: expected a mapping of settings, got {type(config).__name__}")
+    for key in ("reference_data", "current_data"):
+        section = config.get(key)
+        if not isinstance(section, dict) or not isinstance(section.get("path"), str) or not section["path"]:
+            raise ValueError(f"{where}: '{key}.path' is missing (expected {key}: {{path: <file>}})")
+    for key, kind in (("report", dict), ("alerts", list), ("ignore_columns", list)):
+        if config.get(key) is not None and not isinstance(config[key], kind):
+            raise ValueError(f"{where}: '{key}' must be a {'mapping' if kind is dict else 'list'}")
+    for i, alert in enumerate(config.get("alerts") or []):
+        if not isinstance(alert, dict):
+            raise ValueError(f"{where}: alerts[{i}] must be a mapping (name, type, severity, ...)")
+
+
 def _validate_alerts(alerts: list[dict[str, Any]]) -> None:
     seen = set()
     for i, alert in enumerate(alerts):
@@ -92,9 +108,7 @@ class DriftMonitor:
             self.config = load_yaml(config_path)
         except yaml.YAMLError as exc:
             raise ValueError(f"{config_path} is not valid YAML: {exc}") from None
-        for key in ("reference_data", "current_data"):
-            if not (self.config.get(key) or {}).get("path"):
-                raise ValueError(f"{config_path}: '{key}.path' is missing")
+        _validate_shape(self.config, config_path)
         self.alerts_cfg: list[dict[str, Any]] = self.config.get("alerts") or []
         _validate_alerts(self.alerts_cfg)
         self.reference = DataLoader(self.config["reference_data"]["path"])

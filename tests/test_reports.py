@@ -164,3 +164,20 @@ def test_evidence_in_every_report(tmp_path: Path):
     assert short in (tmp_path / "out" / "latest_report.html").read_text()
     md = (tmp_path / "out" / "latest_report.md").read_text()
     assert "## Evidence" in md and short in md and "## Decision by stage" in md
+
+
+def test_evidence_errors_are_shown(tmp_path: Path):
+    from shared.evidence import collect
+
+    (tmp_path / ".aiml-quality.json").write_text("[]")              # a broken manifest
+    ev = collect({"dataset": {"path": "missing.csv"}}, tmp_path, [])
+    assert "python" in ev["versions"] and "errors" not in ev        # the broken part is skipped, the rest kept
+    ev["errors"] = {"code": "TimeoutExpired: git"}
+    ev["changed_during_run"] = ["data"]
+    engine = DecisionEngine(project_name="demo", output_dir=tmp_path / "out", formats=["json", "html", "md"])
+    engine.add(TestResult("a", "t::a", "data_quality", "passed", "NO-GO"))
+    engine.evidence = ev
+    engine.write_reports()
+    for fmt in ("html", "md"):
+        text = (tmp_path / "out" / f"latest_report.{fmt}").read_text()
+        assert "Could not collect" in text and "TimeoutExpired" in text and "Changed during the run" in text

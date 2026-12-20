@@ -142,7 +142,8 @@ Built-in custom rules:
 
 | `function` | What it checks | `params` |
 |---|---|---|
-| `no_future_dates` | No date after today in the given columns (row level); any time today is fine. Values that are not dates are not checked: use a GX rule such as `expect_column_values_to_not_be_null` for that | `columns: [...]` |
+| `no_future_dates` | No date after today in the given columns (row level); any time today is fine. Values that are not dates are not checked here: use `valid_dates` for that | `columns: [...]` |
+| `valid_dates` | Every value that is present is a date: `not-a-date` or `2026-13-45` is a violation (row level). Missing values are left to a not-null rule | `columns: [...]` |
 | `min_class_ratio` | Every class of the target is at least `min_ratio` of the rows. Only classes present in the data are counted: a class that is missing entirely is caught by `expect_column_distinct_values_to_equal_set` | `column`, `min_ratio` |
 | `freshness` | The newest date in a column is at most `max_age_days` old: catches a stale extract, such as a stuck ETL job or an old file delivered as new. Counted in calendar days from the day the gate runs, so a rerun on the same data months later fails | `column`, `max_age_days` |
 
@@ -197,7 +198,7 @@ model_gate:
 | `train_test_gap` | Overfitting: relative degradation from train to test | `metrics: [...]`, `max_relative_degradation` |
 | `feature_drift` | Feature distribution shift between train and test (PSI). A column with no values in train or test fails: there is nothing to compare | `max_psi`, `columns`, `bins` |
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
-| `period_performance` | Performance bound in every time period of the test set: a model that is fine on average can be getting worse in the newest months. Periods that are too small or where the metric cannot be computed are listed as not measured | `metric`, `min_value` and / or `max_value`, `period` (`M` month, default; `Q` quarter; `Y` year), `column` (default `time_column`), `min_period_size` (default 30) |
+| `period_performance` | Performance bound in every time period of the test set: a model that is fine on average can be getting worse in the newest months. Periods that are too small or where the metric cannot be computed are listed as not measured; a test row without a valid date in the column is an error, so no row drops out silently | `metric`, `min_value` and / or `max_value`, `period` (`M` month, default; `Q` quarter; `Y` year), `column` (default `time_column`), `min_period_size` (default 30) |
 | `segment_performance` | Performance bound in every categorical segment. Segments smaller than `min_segment_size` or where the metric cannot be computed (e.g. `roc_auc` with one class) are listed as not measured; `SKIPPED` if no segment can be measured | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
 | `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap`, `segments`, `min_segment_size` (default 30) |
@@ -249,11 +250,11 @@ Accuracy and AUC treat every error the same; the business does not. For churn, a
 - `max_cost_per_row` adds a budget. A benefit is a negative cost: `cost_true_positive: -50` for a customer kept.
 - The report gives the cost per row and in total, the counts of each outcome, both policies, and the threshold with the lowest cost on the test set. Use that to choose `threshold`; it is computed on the test set, so treat it as a guide rather than a tuned value.
 
-On the sample data with a false negative at 100 and a false positive at 10, the default threshold of 0.5 costs 23.22 per row, more than sending an offer to every customer (7.65): the check fails and reports that a threshold of 0.06 would cost 6.60. With the default costs (10 / 30) and threshold 0.3 it costs 4.90, against 7.05 and 7.65 for the two policies.
+On the sample data with a false negative at 100 and a false positive at 10, the default threshold of 0.5 costs 23.22 per row, more than sending an offer to every customer (7.65): the check fails and reports that a threshold of 0.061 would cost 6.58. With the default costs (10 / 30) and threshold 0.3 it costs 4.90, against 7.05 and 7.65 for the two policies; the cheapest threshold is 0.276 (4.43). The cheapest threshold is exact: every distinct probability of the test set is tried.
 
 ### Splitting by time
 
-By default the dataset is split at random. A model is used differently: trained on the past and run on the future. Set `time_column` and the newest `test_size` share of the rows becomes the test set, every train row older than every test row (rows on the cutoff date all go to the test set). `train_sample_model.py` uses the same split, so retrain after changing it.
+By default the dataset is split at random. A model is used differently: trained on the past and run on the future. Set `time_column` and the newest `test_size` share of the rows becomes the test set, every train row older than every test row (rows on the cutoff date all go to the test set, so the test share can come out above `test_size` when many rows share a date). `test_size` must be between 0 and 1. `train_sample_model.py` uses the same split, so retrain after changing it. When `train_path` and `test_path` are both given, those files are the train and test sets and `time_column` does not split anything; the sample trainer fits on the train file too.
 
 ```yaml
 model_gate:
@@ -265,7 +266,7 @@ model_gate:
       severity: CONDITIONAL GO
 ```
 
-A random split can hide what changes over time. On the sample data, a random split gives GO (roc_auc 0.726), while a split by `signup_date` fails three checks: the newest customers have a short tenure the model never saw in training (`tenure_months` PSI 6.4), the overfitting gap grows and roc_auc drops to 0.69. That is the gate doing its job: the sample data was not built to stay stable over time.
+A random split can hide what changes over time. On the sample data, a random split gives GO (roc_auc 0.726), while a split by `signup_date` gives NO-GO with five failed checks: the newest customers have a short tenure the model never saw in training (`tenure_months` PSI 6.4), roc_auc drops to 0.69 (its lower bound under 0.65), the overfitting gap grows to 16%, calibration slips just over its limit (ECE 0.052) and the `monthly` segment falls to roc_auc 0.54. That is the gate doing its job: the sample data was not built to stay stable over time.
 
 The time column needs a valid date in every row; it is usually in `drop_columns` too, as the model should not use it. `period_performance` groups the test set by month (`M`), quarter (`Q`) or year (`Y`) and lists the periods in time order. Without `time_column` it can still group by any date column (`column: last_activity_date`), but with a random split every period mixes past and future rows.
 

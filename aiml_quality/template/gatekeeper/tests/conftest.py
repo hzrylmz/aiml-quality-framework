@@ -22,6 +22,7 @@ from gatekeeper.validators import BusinessValidator, GXValidator, ModelValidator
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
 from shared.decision_engine import DecisionEngine, TestResult
+from shared.evidence import changed_files, fingerprints
 from shared.evidence import collect as collect_evidence
 
 ENGINE_KEY = pytest.StashKey[DecisionEngine]()
@@ -194,21 +195,44 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     )
 
 
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Evidence is fingerprinted before any test runs: the files the decision is made on."""
+    engine = session.config.stash.get(ENGINE_KEY, None)
+    if engine is not None:
+        engine.evidence = collect_evidence(load_rules(), project_root(), list(session.config.invocation_params.args))
+
+
+def _check_files_unchanged(engine: DecisionEngine) -> None:
+    """A data, model or rules file that changed during the run means the evidence (and the
+    checks that read it before or after the change) cannot be trusted: a NO-GO error."""
+    before = engine.evidence.get("files")
+    if not before:
+        return
+    try:
+        changed = changed_files(before, fingerprints(load_rules(), project_root()))
+    except Exception as exc:  # noqa: BLE001
+        engine.evidence.setdefault("errors", {})["files_after_run"] = f"{type(exc).__name__}: {exc}"
+        return
+    if changed:
+        engine.evidence["changed_during_run"] = changed
+        paths = ", ".join(before[k]["path"] for k in changed)
+        engine.add(TestResult("files_unchanged_during_run", "evidence::files_unchanged_during_run", "other",
+                              "error", "NO-GO", f"Changed while the gate was running: {paths}. Run it again."))
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     engine = session.config.stash.get(ENGINE_KEY, None)
     if engine is None or not engine.results:
         return
     engine.partial_reasons = _partial_reasons(session, engine)
-    try:
-        engine.evidence = collect_evidence(load_rules(), project_root(), list(session.config.invocation_params.args))
-    except Exception as exc:  # noqa: BLE001 - evidence must never stop the report
-        engine.evidence = {"error": f"{type(exc).__name__}: {exc}"}
+    _check_files_unchanged(engine)
     session.config.stash[REPORT_PATHS_KEY] = engine.write_reports()
-    # The decision's code only when the report accounts for every failure pytest counted;
+    # The decision's code only when the report accounts for every failure pytest counted (it can
+    # record more, e.g. a file that changed during the run);
     # otherwise (e.g. a collection error with --continue-on-collection-errors) pytest's own
     # code is kept, as are its other errors (2-5).
     recorded = sum(r.is_failure for r in engine.results)
-    if exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED) and session.testsfailed == recorded:
+    if exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED) and session.testsfailed <= recorded:
         session.exitstatus = engine.exit_code()
 
 

@@ -220,6 +220,10 @@ def evidence_rows(ev: dict[str, Any], t) -> list[tuple[str, str]]:
         rows.append((t("ev_versions"), ", ".join(f"{k} {v}" for k, v in ev["versions"].items())))
     if ev.get("command"):
         rows.append((t("ev_command"), ev["command"]))
+    if ev.get("changed_during_run"):
+        rows.append((t("ev_changed"), ", ".join(ev["changed_during_run"])))
+    for part, error in (ev.get("errors") or {}).items():
+        rows.append((t("ev_error"), f"{part}: {error}"))
     return rows
 
 

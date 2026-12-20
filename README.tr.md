@@ -370,7 +370,7 @@ Sonra YAML'dan çağırın:
     severity: KOŞULLU GO
 ```
 
-Hazır özel kurallar: `no_future_dates` (ileri tarih yok), `min_class_ratio` (sınıf dengesi) ve `freshness` (en yeni kayıt en fazla `max_age_days` gün önce olmalı; takılan bir ETL'i ya da yeni diye gelen eski bir dosyayı yakalar).
+Hazır özel kurallar: `no_future_dates` (ileri tarih yok), `valid_dates` (dolu değerler gerçekten tarih), `min_class_ratio` (sınıf dengesi) ve `freshness` (en yeni kayıt en fazla `max_age_days` gün önce olmalı; takılan bir ETL'i ya da yeni diye gelen eski bir dosyayı yakalar).
 
 </details>
 

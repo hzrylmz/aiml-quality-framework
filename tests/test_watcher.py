@@ -103,6 +103,12 @@ def test_watcher_end_to_end(tmp_path: Path):
 @pytest.mark.parametrize("content, error", [
     ("current_data: { path: data/live_data.parquet }\n", "'reference_data.path' is missing"),
     ("reference_data: [unterminated\n", "is not valid YAML"),
+    ("reference_data: bad\ncurrent_data: { path: x.parquet }\n", "'reference_data.path' is missing"),
+    ("reference_data: { path: a.parquet }\ncurrent_data: { path: b.parquet }\nalerts: { name: bad }\n",
+     "'alerts' must be a list"),
+    ("reference_data: { path: a.parquet }\ncurrent_data: { path: b.parquet }\nalerts: [bad]\n",
+     "alerts[0] must be a mapping"),
+    ("- just a list\n", "expected a mapping"),
 ])
 def test_config_errors_exit_with_2(tmp_path: Path, content: str, error: str):
     """A broken config means 'could not run' (2), never 'critical drift' (1)."""

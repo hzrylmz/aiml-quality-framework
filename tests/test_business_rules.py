@@ -38,3 +38,10 @@ def test_no_future_dates_allows_any_time_today():
     rule = {"name": "nf", "type": "custom", "function": "no_future_dates", "params": {"columns": ["d"]}}
     result = BusinessValidator(df).validate_rule(rule)
     assert result.details["violations"] == 1 and result.details["sample_violation_index"] == ["1"]
+
+
+def test_valid_dates():
+    df = pd.DataFrame({"d": ["2026-01-01", "not-a-date", None, "2026-13-45"]})
+    rule = {"name": "v", "type": "custom", "function": "valid_dates", "params": {"columns": ["d"]}}
+    result = BusinessValidator(df).validate_rule(rule)
+    assert not result.success and result.details["sample_violation_index"] == ["1", "3"]

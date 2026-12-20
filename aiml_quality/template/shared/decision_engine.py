@@ -142,6 +142,8 @@ TEXT: dict[str, dict[str, str]] = {
         "ev_missing": "not found",
         "ev_versions": "Versions",
         "ev_command": "Command",
+        "ev_changed": "Changed during the run",
+        "ev_error": "Could not collect",
         "calibration": "Calibration",
         "cal_note": "Each point is a probability bin. On the dashed line the predicted probability matches the observed rate; "
         "above it the model under-predicts, below it over-predicts.",
@@ -215,6 +217,8 @@ TEXT: dict[str, dict[str, str]] = {
         "ev_missing": "bulunamadı",
         "ev_versions": "Sürümler",
         "ev_command": "Komut",
+        "ev_changed": "Koşu sırasında değişti",
+        "ev_error": "Toplanamadı",
         "calibration": "Kalibrasyon",
         "cal_note": "Her nokta bir olasılık aralığıdır. Kesikli çizgi üzerinde tahmin edilen olasılık gözlenen orana eşittir; "
         "çizginin üstünde model olasılığı düşük, altında yüksek tahmin eder.",

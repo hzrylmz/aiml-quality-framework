@@ -97,6 +97,8 @@ def split_data(df: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.
     train row is older, like a model trained on the past and used on the future.
     """
     test_size = cfg.get("test_size", 0.3)
+    if not isinstance(test_size, (int, float)) or not 0 < test_size < 1:
+        raise ValueError(f"model_gate.test_size must be between 0 and 1 (e.g. 0.3), got {test_size!r}")
     time_column = cfg.get("time_column")
     if not time_column:
         test_df = df.sample(frac=test_size, random_state=cfg.get("random_state", 42))
@@ -112,6 +114,28 @@ def split_data(df: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.
     if test.all():
         raise ValueError(f"Cannot split by {time_column!r}: too few distinct dates")
     return df[~test], df[test]
+
+
+def _non_finite(value: Any, path: str = "params") -> str | None:
+    """The path of the first NaN / infinity in a (nested) params value, else None."""
+    if isinstance(value, float) and not np.isfinite(value):
+        return path
+    if isinstance(value, dict):
+        return next((p for k, v in value.items() if (p := _non_finite(v, f"{path}.{k}"))), None)
+    if isinstance(value, (list, tuple)):
+        return next((p for i, v in enumerate(value) if (p := _non_finite(v, f"{path}[{i}]"))), None)
+    return None
+
+
+def load_splits(df: pd.DataFrame | None, cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(train_df, test_df) as declared in model_gate: the train_path / test_path files when both
+    are given, otherwise split_data() of the dataset. Shared by the Gatekeeper and
+    train_sample_model.py, so the model is trained on exactly the train set that is checked."""
+    if cfg.get("train_path") and cfg.get("test_path"):
+        return DataLoader(cfg["train_path"]).load(), DataLoader(cfg["test_path"]).load()
+    if df is None:
+        raise ValueError("No dataset to split: give the dataset or model_gate.train_path / test_path")
+    return split_data(df, cfg)
 
 
 class ModelValidator:
@@ -169,13 +193,10 @@ class ModelValidator:
         Without separate files, split_data() splits the dataset (as train_sample_model.py does)."""
         if self._raw_splits is None:
             cfg = self.config
-            if cfg.get("train_path") and cfg.get("test_path"):
-                train_df = DataLoader(cfg["train_path"]).load()
-                test_df = DataLoader(cfg["test_path"]).load()
-            else:
-                df = self._df if self._df is not None else DataLoader("data/processed_data.parquet").load()
-                train_df, test_df = split_data(df, cfg)
-            self._raw_splits = (train_df, test_df)
+            df = self._df
+            if df is None and not (cfg.get("train_path") and cfg.get("test_path")):
+                df = DataLoader("data/processed_data.parquet").load()
+            self._raw_splits = load_splits(df, cfg)
         return self._raw_splits
 
     def splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -271,6 +292,12 @@ class ModelValidator:
         low, high = np.quantile(samples, [alpha, 1 - alpha])
         return float(low), float(high)
 
+    def require_proba(self, metric: str, preds: dict) -> None:
+        """A metric on probabilities with a model that gives none is a rule / model mismatch:
+        an error, not a group that 'could not be measured'."""
+        if METRICS[metric][1] and preds["proba"] is None:
+            raise ValueError(f"'{metric}' requires the model to implement predict_proba()")
+
     def score_split(self, metric: str, split: str) -> float:
         p = self.predictions(split)
         return self.score(metric, p["y"], p["pred"], p["proba"])
@@ -281,8 +308,12 @@ class ModelValidator:
         fn = self._checks.get(check_type)
         if fn is None:
             raise ValueError(f"Unknown model check type: {check_type!r}. Available: {sorted(self._checks)}")
+        params = check_cfg.get("params") or {}
+        bad = _non_finite(params)
+        if bad:
+            raise ValueError(f"{check_cfg['name']}: params must be finite numbers, got NaN / infinity at {bad}")
         try:
-            success, message, details = fn(self, **(check_cfg.get("params") or {}))
+            success, message, details = fn(self, **params)
         except NotApplicable as exc:
             return ValidationResult(check_cfg["name"], True, check_cfg.get("severity", "NO-GO"), str(exc), skipped=True)
         return ValidationResult(
@@ -399,6 +430,7 @@ def _grouped_performance(v, groups, metric, min_value, max_value, min_size, what
     if min_value is None and max_value is None:
         raise ValueError(f"{what}_performance needs min_value and / or max_value")
     p = v.predictions("test")
+    v.require_proba(metric, p)
     failures, details, not_measured = [], {}, {}
     for label, idx in groups.items():
         if len(idx) < min_size:
@@ -466,7 +498,13 @@ def _period_performance(
     test = v.raw_splits()[1]
     if column not in test.columns:
         raise ValueError(f"period_performance: {column!r} is not a column of the test data")
-    periods = pd.to_datetime(test[column], errors="coerce").dt.to_period(period).reset_index(drop=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")              # mixed formats are parsed one by one
+        dates = pd.to_datetime(test[column], errors="coerce")
+    invalid = int(dates.isna().sum())
+    if invalid:       # their rows would silently drop out of every period
+        raise ValueError(f"period_performance: {invalid} of {len(dates)} test rows have no valid date in {column!r}")
+    periods = dates.dt.to_period(period).reset_index(drop=True)
     groups = {str(label): idx for label, idx in sorted(periods.groupby(periods).indices.items())}   # row positions
     return _grouped_performance(v, groups, metric, min_value, max_value, min_period_size, "period")
 
@@ -478,21 +516,32 @@ def _leakage(v: ModelValidator, max_single_feature_auc: float = 0.95):
         raise NotApplicable("Only applies to binary classification")
     train = v.splits()[0]
     y = train[v.label]
-    scores = {}
+    if y.nunique() < 2:
+        raise ValueError("leakage: the train target has a single class, single-column AUC cannot be computed")
+    scores, empty = {}, []
     for col in v.features(train).columns:
         x = train[col]
         if not pd.api.types.is_numeric_dtype(x):
             x = x.astype(str).map(y.groupby(x.astype(str)).mean())  # target mean encoding
+        if x.isna().all():
+            empty.append(col)
+            continue
         x = x.fillna(x.median())
-        auc = skm.roc_auc_score(y, x)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            auc = float(skm.roc_auc_score(y, x))
+        if not np.isfinite(auc):
+            raise ValueError(f"leakage: AUC of {col!r} cannot be computed")
         scores[col] = round(max(auc, 1 - auc), 4)
+    if not scores:
+        raise ValueError(f"leakage: no column could be measured (no values: {empty})")
     suspicious = {c: s for c, s in scores.items() if s > max_single_feature_auc}
     worst = max(scores, key=scores.get)
     message = (
         f"Suspected leakage (single-column AUC > {max_single_feature_auc}): {suspicious}" if suspicious
         else f"Strongest single column: {worst} AUC={scores[worst]}"
     )
-    return not suspicious, message, {"single_feature_auc": scores, "max": max_single_feature_auc}
+    return not suspicious, message, {"single_feature_auc": scores, "no_values": empty, "max": max_single_feature_auc}
 
 
 @ModelValidator.register("calibration")
@@ -589,7 +638,11 @@ def _production_comparison(
         out["worse"] = -(best if segment else worst) > max_relative_degradation
         return out
 
-    raw_test = v.raw_splits()[1].reset_index(drop=True) if segments else None
+    for metric in metrics:
+        v.require_proba(metric, new_all)
+        v.require_proba(metric, prod_all)
+    # segment membership of the same split the scores come from
+    raw_split = v.raw_splits()[0 if split == "train" else 1].reset_index(drop=True) if segments else None
     failures, lines, details, not_measured = [], [], {}, {}
     for metric in metrics:
         overall = compare(metric)
@@ -598,9 +651,9 @@ def _production_comparison(
             failures.append(lines[-1])
         details[metric] = overall
         for col in segments or []:
-            if col not in raw_test.columns:
-                raise ValueError(f"production_comparison: segment column {col!r} is not in the test data")
-            for segment, idx in raw_test.groupby(col, observed=True).indices.items():
+            if col not in raw_split.columns:
+                raise ValueError(f"production_comparison: segment column {col!r} is not in the {split} data")
+            for segment, idx in raw_split.groupby(col, observed=True).indices.items():
                 label = f"{col}={segment}"
                 if len(idx) < min_segment_size:
                     not_measured[label] = f"n={len(idx)} < min_segment_size"
@@ -643,8 +696,12 @@ def _train_test_overlap(v: ModelValidator, id_columns: list[str] | None = None, 
         raise NotApplicable("The test set is empty")
     train_keys, test_keys = train[keys].copy(), test[keys].copy()
     for c in keys:      # the same ID read as int in one file and float in the other: 2 == 2.0
-        if pd.api.types.is_numeric_dtype(train_keys[c]) and pd.api.types.is_numeric_dtype(test_keys[c]):
-            train_keys[c], test_keys[c] = train_keys[c].astype("float64"), test_keys[c].astype("float64")
+        a, b = train_keys[c], test_keys[c]
+        if not (pd.api.types.is_numeric_dtype(a) and pd.api.types.is_numeric_dtype(b)) or a.dtype == b.dtype:
+            continue
+        whole = all((s.dropna() % 1 == 0).all() for s in (a, b) if pd.api.types.is_float_dtype(s))
+        target = "Int64" if whole else "float64"   # whole numbers stay exact integers (large IDs)
+        train_keys[c], test_keys[c] = a.astype(target), b.astype(target)
     train_hash = set(pd.util.hash_pandas_object(train_keys, index=False))
     in_train = pd.util.hash_pandas_object(test_keys, index=False).isin(train_hash).to_numpy()
     overlap, rows = int(in_train.sum()), len(test)
@@ -690,6 +747,8 @@ def _business_cost(
     positive = classes[1] if classes is not None and len(classes) == 2 else 1
     actual = p["y"] == positive
     proba = p["proba"].astype(float)
+    if not np.isfinite(proba).all():
+        raise ValueError(f"business_cost: the model returned {int((~np.isfinite(proba)).sum())} NaN / infinite probabilities")
     costs = (cost_true_positive, cost_false_positive, cost_false_negative, cost_true_negative)
 
     def outcome(decide):
@@ -701,9 +760,17 @@ def _business_cost(
     cost, counts = outcome(proba >= threshold)
     act_on_none, _ = outcome(np.zeros(len(actual), bool))
     act_on_all, _ = outcome(np.ones(len(actual), bool))
-    grid = np.round(np.arange(0.01, 1.0, 0.01), 2)
-    curve = [outcome(proba >= t)[0] for t in grid]
+    # Exact cheapest threshold: every distinct probability is a candidate (act when proba >= it)
+    order = np.argsort(-proba, kind="stable")
+    ranked, hits = proba[order], actual[order]
+    last = np.r_[np.nonzero(np.diff(ranked))[0], len(ranked) - 1]     # last row of each distinct value
+    tp, fp = np.cumsum(hits)[last], np.cumsum(~hits)[last]
+    positives, n = int(actual.sum()), len(actual)
+    curve = (tp * costs[0] + fp * costs[1] + (positives - tp) * costs[2] + (n - positives - fp) * costs[3]) / n
     best = int(np.argmin(curve))
+    best_threshold, best_cost = float(ranked[last][best]), float(curve[best])
+    if act_on_none < best_cost:
+        best_threshold, best_cost = None, act_on_none
 
     problems = []
     baseline = min(act_on_none, act_on_all)
@@ -712,15 +779,17 @@ def _business_cost(
         problems.append(f"costs {cost:.2f} per row, not less than {cheaper} ({baseline:.2f})")
     if max_cost_per_row is not None and cost > max_cost_per_row:
         problems.append(f"costs {cost:.2f} per row > {max_cost_per_row}")
+    lowest = (f"lowest cost {best_cost:.2f} at threshold {best_threshold:.4g}" if best_threshold is not None
+              else f"lowest cost {best_cost:.2f} by acting on no row")
     summary = (
         f"{cost:.2f} per row at threshold {threshold} (act on none {act_on_none:.2f}, act on all "
-        f"{act_on_all:.2f}); lowest cost {curve[best]:.2f} at threshold {grid[best]}"
+        f"{act_on_all:.2f}); {lowest}"
     )
     message = ("; ".join(problems) + " | " + summary) if problems else summary
     return not problems, message, {
         "threshold": threshold, "cost_per_row": round(cost, 4), "total_cost": round(cost * len(actual), 2),
         "counts": counts, "act_on_none": round(act_on_none, 4), "act_on_all": round(act_on_all, 4),
-        "best_threshold": float(grid[best]), "best_cost_per_row": round(curve[best], 4),
+        "best_threshold": best_threshold, "best_cost_per_row": round(best_cost, 4),
         "costs": {"true_positive": costs[0], "false_positive": costs[1],
                   "false_negative": costs[2], "true_negative": costs[3]},
         "max_cost_per_row": max_cost_per_row,
