@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - **Split by time:** `model_gate.time_column` (default `null`, a random split as before). With a date column, the newest `test_size` share of the rows is the test set and every train row is older, as when the model is trained on the past and used on the future. `train_sample_model.py` and the Gatekeeper now share one split function (`split_data`), so they cannot drift apart.
+- **Performance per period:** the new `period_performance` check applies a metric bound to every month, quarter or year of the test set (`period: M | Q | Y`, `min_period_size`), so a model that is fine on average but getting worse in the newest periods is caught. Included as a commented example in the default rules.
 - **Champion-challenger by segment:** `production_comparison` takes `segments` (e.g. `[contract_type]`) and compares the new and the production model inside every segment of at least `min_segment_size` rows, so a better overall score cannot hide a segment that got worse. Segments are small and their intervals wide, so a segment fails only when it is clearly worse (even the optimistic end of its interval is beyond `max_relative_degradation`). On in the default rules.
 - **Business cost and threshold:** the new `business_cost` check (binary) prices each outcome (`cost_false_positive`, `cost_false_negative`, optional `cost_true_positive` / `cost_true_negative`, a benefit as a negative cost) and checks the model at the production `threshold`: it must cost less than acting on no row and acting on every row, and at most `max_cost_per_row` if given. The report shows the cheapest threshold on the test set. In the default rules with example costs.
 - **Evidence and decision by stage in every report:** JSON (`evidence`, `stages`), HTML and Markdown now record what the decision was made on: SHA-256 fingerprints of the rules, data, model, production model and train / test files, the git commit, branch and uncommitted changes, library versions and the command; and the decision of each stage on its own (`GO`, `CONDITIONAL GO`, `NO-GO` or `NOT RUN`). New template file `shared/evidence.py` (added by `aiml-quality upgrade`).
@@ -24,7 +25,13 @@
   - A data, model or rules file that cannot be read when the run ends counts as changed (NO-GO): a model rewritten and made unreadable mid-run used to keep GO. Each file is fingerprinted on its own, so one unreadable file no longer drops the fingerprints of the others.
   - Dates are read value by value (`shared/dates.py`): a column with different valid formats is no longer partly invalid in `valid_dates`, `no_future_dates`, `freshness`, `time_column` and `period_performance`.
   - `business_cost` suggests a threshold strictly between 0 and 1 that gives exactly the reported lowest cost when used as `threshold` (it could suggest 1, which the check rejects, or a rounded value with a different cost).
-- **Performance per period:** the new `period_performance` check applies a metric bound to every month, quarter or year of the test set (`period: M | Q | Y`, `min_period_size`), so a model that is fine on average but getting worse in the newest periods is caught. Included as a commented example in the default rules.
+
+**Upgrading from 0.5.0:** `pip install -U aiml-quality-framework`, then in your project `aiml-quality upgrade --dry-run` and `aiml-quality upgrade`. The fixes and two new framework files (`shared/evidence.py`, `shared/dates.py`) come with it; `configs/*.yaml` is never changed. To use the new checks, add them to your config by hand (see `docs/configuration.md` or a fresh `aiml-quality init`): `time_column` and `period_performance`, `segments` under `production_comparison`, `business_cost`, `valid_dates`, and `owner` / `action` on Watcher alerts.
+
+Behaviour changes to check:
+- A `.nan` / `.inf` anywhere in a model check's `params`, a `test_size` outside (0, 1), or a model without `predict_proba()` used with a probability metric is now an error (NO-GO) instead of passing or being skipped.
+- `train_sample_model.py` trains on `train_path` when train and test files are given; retrain if you used it that way.
+- Every report has `stages` and `evidence`; a data, model or rules file that changes or cannot be read during the run makes the decision NO-GO.
 
 ## 0.5.0
 
