@@ -8,7 +8,7 @@
 #   python -m watcher.run_monitoring
 #
 # Run it on a schedule (cron, Airflow, Azure ML schedule, GitHub Actions ...).
-# Exit code: 0 = no critical alert, 1 = at least one critical alert.
+# Exit code: 0 = no critical alert, 1 = at least one critical alert, 2 = could not run.
 #
 # Evidently picks the drift test per column: K-S / chi-square p-values for
 # up to 1000 reference rows, Wasserstein / Jensen-Shannon distances above that.
@@ -33,19 +33,28 @@ report:
 #                   override Evidently's choice for that column, e.g.
 #                   method: psi, threshold: 0.2
 # severity: critical (exit code 1) | warning (reported only)
+# owner / action (optional): who responds and what they do first. Printed with
+#   the alert and written to latest_alerts.json, so whoever reads the alert
+#   (a scheduler mail, a CI log) knows the next step without asking.
 # ---------------------------------------------------------------------
 alerts:
   - name: dataset_drift
     type: dataset_drift
     max_drift_share: 0.3
     severity: critical
+    owner: ML team
+    action: Compare the drift report with the last release; retrain or roll back within 2 days
 
   - name: target_drift
     type: column_drift
     column: churn
     severity: critical
+    owner: ML team
+    action: Check the churn rate with the business owner; re-validate the model before the next scoring run
 
   - name: monthly_charges_drift
     type: column_drift
     column: monthly_charges
     severity: warning
+    owner: Data team
+    action: Check for a price change or a pipeline change in the billing data

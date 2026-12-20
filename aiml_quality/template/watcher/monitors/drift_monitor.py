@@ -33,6 +33,8 @@ class DriftAlert:
     message: str
     value: float | None = None
     details: dict[str, Any] = field(default_factory=dict)
+    owner: str = ""          # who responds to the alert (from the YAML)
+    action: str = ""         # what they do first (from the YAML)
 
 
 @dataclass
@@ -75,6 +77,9 @@ def _validate_alerts(alerts: list[dict[str, Any]]) -> None:
             raise ValueError(f"{where} ({name}): type must be one of {ALERT_TYPES}, got {alert.get('type')!r}")
         if alert.get("severity", "warning") not in SEVERITIES:
             raise ValueError(f"{where} ({name}): severity must be one of {SEVERITIES}")
+        for key in ("owner", "action"):
+            if key in alert and not isinstance(alert[key], str):
+                raise ValueError(f"{where} ({name}): {key} must be text")
         if alert["type"] == "column_drift" and not alert.get("column"):
             raise ValueError(f"{where} ({name}): column_drift needs a 'column'")
         if alert["type"] == "dataset_drift" and alert.get("max_drift_share") is None:
@@ -167,6 +172,7 @@ class DriftMonitor:
                         f"{len(drifted)} of {len(columns)} columns drifted "
                         f"({drift_share:.0%} > {limit:.0%}): {', '.join(drifted)}",
                         round(drift_share, 4), {"drifted_columns": drifted, "max_drift_share": limit},
+                        alert.get("owner", ""), alert.get("action", ""),
                     ))
             else:
                 col = columns[alert["column"]]
@@ -174,7 +180,7 @@ class DriftMonitor:
                     fired.append(DriftAlert(
                         alert["name"], severity,
                         f"{alert['column']} drifted: {col.method}={col.score:.4g} (threshold {col.threshold})",
-                        col.score, asdict(col),
+                        col.score, asdict(col), alert.get("owner", ""), alert.get("action", ""),
                     ))
         return fired
 

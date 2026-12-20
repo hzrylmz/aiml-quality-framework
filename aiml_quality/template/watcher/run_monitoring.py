@@ -25,6 +25,8 @@ def main() -> int:
           + (f": {', '.join(drifted)}" if drifted else ""))
     for alert in result.alerts:
         print(f"[watcher] ALERT [{alert.severity}] {alert.name}: {alert.message}")
+        if alert.owner or alert.action:
+            print(f"[watcher]       owner: {alert.owner or '-'} | action: {alert.action or '-'}")
     for fmt, path in result.reports.items():
         print(f"[watcher] {fmt.upper():<6} : {path}")
     return 1 if result.status == "critical" else 0

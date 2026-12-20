@@ -415,6 +415,8 @@ alerts:
     type: dataset_drift
     max_drift_share: 0.3                  # more than 30% of the columns drifted
     severity: critical
+    owner: ML team                        # optional: who responds
+    action: Compare the drift report with the last release; retrain or roll back within 2 days
   - name: target_drift
     type: column_drift
     column: churn
@@ -435,6 +437,13 @@ alerts:
 | `column_drift` | The column has drifted | `column`, optional `method`, `threshold` |
 
 `severity` is `critical` or `warning`. Alert names must be unique; a wrong type, severity or column stops the run with a clear message.
+
+**Owner and action.** An alert nobody owns tends to be ignored. Give each alert an `owner` (a team or a role) and an `action` (the first step to take). Both are optional text; they are printed under the alert and written to `latest_alerts.json`, so whoever reads the alert in a scheduler mail or a CI log knows who acts and how:
+
+```text
+[watcher] ALERT [critical] dataset_drift: 4 of 7 columns drifted (57% > 30%): age, monthly_charges, ...
+[watcher]       owner: ML team | action: Compare the drift report with the last release; retrain or roll back within 2 days
+```
 
 **Output.** `reports/watcher/latest_drift_report.html` is Evidently's interactive report (self-contained, works offline). `latest_alerts.json` has the `status` (`ok`, `warning` or `critical`), the alerts, and the method, threshold, score and drift flag of every column.
 

@@ -129,7 +129,7 @@ Canlıya çıktıktan sonra Watcher, canlı veriyi eğitim verisiyle karşılaş
 | `python create_sample_data.py --live` → `python -m watcher.run_monitoring` | 🟢 **OK**, çıkış kodu `0`. Aynı kitleden gelen yeni veride drift yoktur. |
 | `python create_sample_data.py --live --drift` → `python -m watcher.run_monitoring` | 🔴 **CRITICAL**, çıkış kodu `1`. Müşteriler yaşlanmış ve daha çok ödüyor: `age`, `monthly_charges` gibi kolonlarda drift yakalanır. |
 
-Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar `latest_alerts.json` dosyasına yazılır. Zamanlanmış bir iş olarak çalıştırın (cron, Airflow, Azure ML, GitHub Actions); çıkış kodu `1` kritik alarm demektir.
+Evidently'nin drift raporu `reports/watcher/latest_drift_report.html`, alarmlar `latest_alerts.json` dosyasına yazılır. Zamanlanmış bir iş olarak çalıştırın (cron, Airflow, Azure ML, GitHub Actions); çıkış kodu `1` kritik alarm demektir. Her alarma bir sorumlu (`owner`) ve ilk adım (`action`) yazılabilir; alarmla birlikte basılır, böylece alarmı okuyan ne yapacağını bilir.
 
 ### 🔍 Verinizin profilini çıkarın
 

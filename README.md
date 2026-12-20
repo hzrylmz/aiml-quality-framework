@@ -127,7 +127,7 @@ After going live, the Watcher compares production data with the training data. I
 | `python create_sample_data.py --live` → `python -m watcher.run_monitoring` | 🟢 **OK**, exit code `0`. A new batch from the same population does not drift. |
 | `python create_sample_data.py --live --drift` → `python -m watcher.run_monitoring` | 🔴 **CRITICAL**, exit code `1`. Older customers paying more: `age`, `monthly_charges` and more have drifted. |
 
-Evidently's drift report is written to `reports/watcher/latest_drift_report.html`, the alerts to `latest_alerts.json`. Run it on a schedule (cron, Airflow, Azure ML, GitHub Actions); exit code `1` means a critical alert.
+Evidently's drift report is written to `reports/watcher/latest_drift_report.html`, the alerts to `latest_alerts.json`. Run it on a schedule (cron, Airflow, Azure ML, GitHub Actions); exit code `1` means a critical alert. Each alert can name its `owner` and first `action`, printed with the alert, so the person reading it knows what to do.
 
 ### 🔍 Profile your data
 
