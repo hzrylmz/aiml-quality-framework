@@ -1,5 +1,6 @@
 """The gate's exit code follows the decision: 0 = GO, 1 = NO-GO, 10 = CONDITIONAL GO."""
 
+import json
 import shutil
 import subprocess
 import sys
@@ -32,3 +33,45 @@ def test_exit_code_follows_decision(tmp_path: Path):
 
     # pytest's own errors keep their code
     assert sh("-m", "pytest", "gatekeeper/tests", "-q", "-p", "no:cacheprovider", "--no-such-option").returncode == 4
+
+
+def test_errors_outside_the_rules_are_never_go(tmp_path: Path):
+    """Teardown and collection errors are NO-GO; an extra test file cannot pass for a full run."""
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    tests_dir = project / "gatekeeper" / "tests"
+    report = project / "reports" / "gatekeeper" / "latest_report.json"
+
+    def gate(*args):
+        return subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args],
+                              cwd=project, capture_output=True, text=True)
+
+    subprocess.run([sys.executable, "create_sample_data.py"], cwd=project, check=True, capture_output=True)
+
+    # A fixture that fails in teardown
+    (tests_dir / "test_09_teardown.py").write_text(
+        "import pytest\n\n@pytest.fixture\ndef broken():\n    yield\n    raise RuntimeError('cleanup failed')\n\n"
+        "def test_cleanup(broken):\n    assert True\n"
+    )
+    run = gate("gatekeeper/tests")
+    assert run.returncode == 1, run.stdout[-1500:]
+    data = json.loads(report.read_text())
+    assert data["decision"] == "NO-GO"
+    assert any(r["outcome"] == "error" and "teardown failed" in r["message"] for r in data["results"])
+    (tests_dir / "test_09_teardown.py").unlink()
+
+    # A file that cannot be collected, with --continue-on-collection-errors
+    (tests_dir / "test_09_broken.py").write_text("raise RuntimeError('collection failed')\n")
+    run = gate("gatekeeper/tests", "--continue-on-collection-errors")
+    assert run.returncode == 1 and "NO-GO" in run.stdout, run.stdout[-1500:]
+    assert gate("gatekeeper/tests").returncode == 2          # pytest's own interrupted code
+    (tests_dir / "test_09_broken.py").unlink()
+
+    # One stage plus an extra file: partial, latest_report keeps the previous full run
+    assert gate("gatekeeper/tests").returncode == 0
+    before = report.read_text()
+    (tests_dir / "extra_checks.py").write_text("def test_extra():\n    assert True\n")
+    run = gate("gatekeeper/tests/test_02_business_rules.py", "gatekeeper/tests/extra_checks.py")
+    assert "PARTIAL RUN" in run.stdout, run.stdout[-1500:]
+    assert report.read_text() == before
+    assert json.loads((report.parent / "partial_report.json").read_text())["partial_run"] is True

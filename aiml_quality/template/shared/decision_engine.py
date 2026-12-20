@@ -23,6 +23,7 @@ report and written to partial_report.* so they never replace latest_report.*.
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -62,6 +63,17 @@ class Decision(str, Enum):
 # Exit code of `pytest gatekeeper/tests` per decision, so a pipeline can branch on it.
 # 2-5 are pytest's own codes (interrupted, internal error, usage error, no tests).
 EXIT_CODES = {Decision.GO: 0, Decision.NO_GO: 1, Decision.CONDITIONAL_GO: 10}
+
+
+def json_safe(value: Any) -> Any:
+    """NaN / infinity are not valid JSON: written as null."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    return value
 
 
 # ---------------------------------------------------------------- i18n
@@ -232,6 +244,16 @@ class DecisionEngine:
     def add(self, result: TestResult) -> None:
         self.results.append(result)
 
+    def mark_error(self, nodeid: str, message: str) -> None:
+        """Turns the latest record of a test into an error (e.g. its teardown failed)."""
+        for result in reversed(self.results):
+            if result.nodeid == nodeid:
+                result.outcome, result.severity = "error", Severity.NO_GO.value
+                result.message = f"{message}; {result.message}" if result.message else message
+                return
+        name = nodeid.rsplit("::", 1)[-1]
+        self.add(TestResult(name, nodeid, "other", "error", Severity.NO_GO.value, message))
+
     # ------------------------------------------------------------------ decide
     def decide(self) -> Decision:
         failures = [r for r in self.results if r.is_failure]
@@ -303,7 +325,7 @@ class DecisionEngine:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         renderers = {
-            "json": lambda: json.dumps(data, ensure_ascii=False, indent=2, default=str),
+            "json": lambda: json.dumps(json_safe(data), ensure_ascii=False, indent=2, default=str, allow_nan=False),
             "md": lambda: self._to_markdown(data),
             "html": lambda: render_html(data, self.t, [] if self.is_partial else self._history(data, exclude=stamp)),
         }

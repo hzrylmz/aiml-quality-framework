@@ -114,3 +114,13 @@ def test_calibration_chart_is_rendered(tmp_path: Path):
     assert html.count('class="hit"') == 2 and 'class="cal-table"' in html
     make_engine(tmp_path).write_reports()                       # no calibration result -> no chart section
     assert 'class="card cal"' not in (tmp_path / "latest_report.html").read_text(encoding="utf-8")
+
+
+def test_json_report_has_no_nan(tmp_path: Path):
+    engine = DecisionEngine(project_name="demo", output_dir=tmp_path)
+    engine.add(TestResult("auc", "t::auc", "model_gate", "failed", "NO-GO", "roc_auc=nan",
+                          details={"scores": {"roc_auc": float("nan")}, "ci": [float("-inf"), 1.0]}))
+    engine.write_reports()
+    data = json.loads((tmp_path / "latest_report.json").read_text(), parse_constant=lambda c: pytest.fail(c))
+    details = data["results"][0]["details"]
+    assert details == {"scores": {"roc_auc": None}, "ci": [None, 1.0]}

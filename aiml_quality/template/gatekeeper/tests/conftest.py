@@ -25,6 +25,7 @@ ENGINE_KEY = pytest.StashKey[DecisionEngine]()
 REPORT_PATHS_KEY = pytest.StashKey[dict]()
 DESELECTED_KEY = pytest.StashKey[int]()
 TESTS_DIR = Path(__file__).resolve().parent
+_ENGINE: list[DecisionEngine] = []
 
 
 # ============================================================ fixtures
@@ -89,6 +90,7 @@ def pytest_configure(config: pytest.Config) -> None:
         keep_last=report_cfg.get("keep_last", 0),
     )
     config.stash[DESELECTED_KEY] = 0
+    _ENGINE[:] = [config.stash[ENGINE_KEY]]      # collect reports carry no config
 
 
 def pytest_deselected(items: list[pytest.Item]) -> None:
@@ -117,7 +119,7 @@ def _partial_reasons(session: pytest.Session, engine: DecisionEngine) -> list[st
     if any("::" in str(arg) for arg in config.args):
         reasons.append(engine.t("partial_nodeid"))
     collected = {Path(item.path).resolve() for item in session.items}
-    if not deselected and collected < _test_files(config):
+    if not deselected and not _test_files(config) <= collected:     # a gate file was left out
         reasons.append(engine.t("partial_files"))
     if len(engine.results) < len(session.items):
         reasons.append(engine.t("partial_stopped").format(ran=len(engine.results), total=len(session.items)))
@@ -129,10 +131,29 @@ def _short(text: str, limit: int = 500) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+def pytest_collectreport(report: pytest.CollectReport) -> None:
+    """A test file that cannot be collected (e.g. --continue-on-collection-errors) is a NO-GO error."""
+    if report.failed:
+        engine = _ENGINE[0] if _ENGINE else None
+        if engine is None:
+            return
+        reason = str(report.longrepr).strip().splitlines()[-1] if report.longrepr else "collection error"
+        engine.add(TestResult(Path(report.nodeid).name or report.nodeid, report.nodeid, "other", "error",
+                              "NO-GO", _short(f"Collection failed: {reason}")))
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     outcome = yield
     report: pytest.TestReport = outcome.get_result()
+
+    engine = item.config.stash[ENGINE_KEY]
+
+    # A failing teardown turns the test's record into an error (fail safe: NO-GO)
+    if report.when == "teardown":
+        if report.failed and call.excinfo is not None:
+            engine.mark_error(item.nodeid, f"Test teardown failed: {call.excinfo.typename}: {call.excinfo.value}")
+        return
 
     # One record per test: the 'call' phase, or a skip/error during setup
     if report.when == "call":
@@ -151,14 +172,14 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
         message = props.get("message", "")
 
     marker = item.get_closest_marker("severity")
-    engine = item.config.stash[ENGINE_KEY]
     engine.add(
         TestResult(
             name=item.callspec.id if hasattr(item, "callspec") else item.name,
             nodeid=item.nodeid,
             stage=getattr(item.module, "STAGE", "other"),
             outcome=status,
-            severity=marker.args[0] if marker else "NO-GO",
+            # errors (the test could not run) are NO-GO whatever the rule's severity
+            severity=marker.args[0] if marker and status != "error" else "NO-GO",
             message=_short(message),
             duration_s=round(report.duration, 3),
             details=props.get("details", {}),
@@ -172,8 +193,11 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         return
     engine.partial_reasons = _partial_reasons(session, engine)
     session.config.stash[REPORT_PATHS_KEY] = engine.write_reports()
-    # Only a finished run gets the decision's code; pytest's own errors (2-5) are kept.
-    if exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
+    # The decision's code only when the report accounts for every failure pytest counted;
+    # otherwise (e.g. a collection error with --continue-on-collection-errors) pytest's own
+    # code is kept, as are its other errors (2-5).
+    recorded = sum(r.is_failure for r in engine.results)
+    if exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED) and session.testsfailed == recorded:
         session.exitstatus = engine.exit_code()
 
 
