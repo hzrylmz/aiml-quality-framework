@@ -189,6 +189,7 @@ model_gate:
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
 | `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap`, `segments`, `min_segment_size` (default 30) |
 | `train_test_overlap` | Test rows that also appear in the train set (contamination), which make the test scores look better than they are. Matched on `id_columns` (the same customer on both sides), or on every column when left out (duplicated records). Uses the data before `drop_columns`, so ID columns the model does not see can be used | `id_columns`, `max_overlap_ratio` (default 0) |
+| `business_cost` | What the model's decisions cost at the production `threshold` (binary only). Fails when the model costs as much as acting on no row or on every row, or more than `max_cost_per_row`. Reports the cheapest threshold | `cost_false_positive`, `cost_false_negative`, `cost_true_positive` / `cost_true_negative` (default 0; a benefit is negative), `threshold` (default 0.5), `max_cost_per_row`, `split` |
 | `calibration` | Predicted probabilities match observed rates: Expected Calibration Error over equal-width probability bins (binary only). The HTML report draws it as a calibration chart with the bins as a table. | `max_ece`, `bins` (default 10), `split` |
 
 **Metrics by `task_type`:**
@@ -216,6 +217,26 @@ A metric that does not fit the task type (e.g. `roc_auc` for regression) stops t
       params: { metrics: [roc_auc], max_relative_degradation: 0.15 }
       severity: CONDITIONAL GO
 ```
+
+### Business cost and the threshold
+
+Accuracy and AUC treat every error the same; the business does not. For churn, a false positive is a retention offer to a customer who would have stayed (cheap), a false negative is a customer lost without an offer (expensive). `business_cost` prices each outcome and checks the model at the threshold it will use in production:
+
+```yaml
+    - name: cost_of_errors
+      type: business_cost
+      params:
+        cost_false_positive: 10
+        cost_false_negative: 30
+        threshold: 0.3            # probability >= 0.3 -> act (e.g. send an offer)
+      severity: CONDITIONAL GO
+```
+
+- The model must cost less per row than both trivial policies: acting on no row and acting on every row. A model that does not beat them adds nothing, however good its AUC.
+- `max_cost_per_row` adds a budget. A benefit is a negative cost: `cost_true_positive: -50` for a customer kept.
+- The report gives the cost per row and in total, the counts of each outcome, both policies, and the threshold with the lowest cost on the test set. Use that to choose `threshold`; it is computed on the test set, so treat it as a guide rather than a tuned value.
+
+On the sample data with a false negative at 100 and a false positive at 10, the default threshold of 0.5 costs 23.22 per row, more than sending an offer to every customer (7.65): the check fails and reports that a threshold of 0.06 would cost 6.60. With the default costs (10 / 30) and threshold 0.3 it costs 4.90, against 7.05 and 7.65 for the two policies.
 
 ### Splitting by time
 

@@ -397,6 +397,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `segment_performance` | Her kategori segmentinde başarı sınırı | `metric: roc_auc`, `min_value: 0.6` veya `metric: mae`, `max_value: 15`, `columns: [region]` |
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
 | `train_test_overlap` | Test verisindeki satırlar veya ID'ler eğitim verisinde de var mı (contamination)? `id_columns` verilmezse satırın tamamı karşılaştırılır | `id_columns: [customer_id]`, `max_overlap_ratio: 0.0` |
+| `business_cost` | Canlıda kullanılacak eşikte modelin hatalarının maliyeti (yalnızca ikili). Model, "kimseye aksiyon alma" ve "herkese aksiyon al" stratejilerinden ucuz olmalı; raporda en düşük maliyetli eşik gösterilir | `cost_false_positive: 10`, `cost_false_negative: 30`, `threshold: 0.3`, `max_cost_per_row` |
 | `calibration` | Tahmin edilen olasılıklar gözlenen oranlarla örtüşüyor mu (ECE, yalnızca ikili); HTML raporda grafik olarak çizilir | `max_ece: 0.05`, `bins: 10` |
 | `production_comparison` | Yeni model, aynı test verisinde canlıdaki modelden kötü mü? Canlıda model yokken atlanır | `metrics: [roc_auc]`, `max_relative_degradation: 0.02`, `production_model_path`, `confidence: 0.95` (iki model aynı örneklemlerle karşılaştırılır), `segments: [contract_type]` (genel skor iyi olsa da açıkça kötüleşen segmenti yakalar) |
 

@@ -142,7 +142,8 @@ business_rules:
 #
 #    Check types: performance | train_test_gap | feature_drift |
 #                 label_drift | segment_performance | period_performance |
-#                 leakage | calibration | production_comparison | train_test_overlap
+#                 leakage | calibration | production_comparison | train_test_overlap |
+#                 business_cost
 #    Metrics: binary     -> accuracy, balanced_accuracy, precision, recall, f1,
 #                           f1_macro, roc_auc, log_loss, brier
 #             multiclass -> the same except brier
@@ -199,6 +200,19 @@ model_gate:
       # Expected Calibration Error over 10 probability bins; drawn as a chart in the HTML report
       type: calibration
       params: { max_ece: 0.05, bins: 10 }
+      severity: CONDITIONAL GO
+
+    - name: cost_of_errors
+      # What the model's decisions cost at the threshold used in production. Put your own
+      # numbers here: e.g. a false positive = a retention offer to a customer who would
+      # have stayed, a false negative = a customer lost without an offer. A benefit is a
+      # negative cost (cost_true_positive: -50). The model must cost less than acting on no
+      # customer and less than acting on every customer; the report shows the cheapest threshold.
+      type: business_cost
+      params:
+        cost_false_positive: 10
+        cost_false_negative: 30
+        threshold: 0.3
       severity: CONDITIONAL GO
 
     - name: overfitting_gap

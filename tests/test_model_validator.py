@@ -404,3 +404,46 @@ def test_production_comparison_by_segment(tmp_path: Path):
     assert small.success and set(small.details["not_measured"]) == {"seg=a", "seg=b"}
     with pytest.raises(ValueError, match="segment column 'nope'"):
         check(segments=["nope"])
+
+
+def test_business_cost(tmp_path: Path):
+    # 10 rows: 4 positives. Probabilities chosen so that the counts at 0.5 are known.
+    proba = np.array([0.9, 0.8, 0.6, 0.3, 0.7, 0.4, 0.2, 0.1, 0.1, 0.05])
+    y = np.array(["yes", "yes", "yes", "yes", "no", "no", "no", "no", "no", "no"])
+    df = pd.DataFrame({"p": proba, "y": y})
+    v = ModelValidator({"model_path": "x", "label": "y", "task_type": "binary", "test_size": 0.5}, df=df)
+    v._splits = (df, df)                      # score every row
+
+    class Model:
+        classes_ = np.array(["no", "yes"])    # the positive class is "yes"
+
+        def predict(self, X):
+            return np.where(X["p"] >= 0.5, "yes", "no")
+
+        def predict_proba(self, X):
+            return np.c_[1 - X["p"], X["p"]]
+
+    v._model = Model()
+    v.features = lambda d: d[["p"]]
+
+    def check(**params):
+        return v.validate_check({"name": "c", "type": "business_cost",
+                                 "params": {"cost_false_positive": 10, "cost_false_negative": 100, **params}})
+
+    at_half = check()                          # tp 3, fp 1, fn 1, tn 5 -> (10 + 100) / 10 = 11
+    assert at_half.details["counts"] == {"tp": 3, "fp": 1, "fn": 1, "tn": 5}
+    assert at_half.details["cost_per_row"] == 11.0
+    assert at_half.details["act_on_none"] == 40.0 and at_half.details["act_on_all"] == 6.0
+    assert not at_half.success and "acting on every row" in at_half.message   # 11 >= 6
+    best = at_half.details["best_threshold"]
+    assert 0.2 < best <= 0.3 and at_half.details["best_cost_per_row"] == 2.0  # all 4 caught, 2 false alarms (0.7, 0.4)
+
+    assert check(threshold=0.25).success
+    assert not check(threshold=0.25, max_cost_per_row=1.5).success     # it costs 2.0
+    benefit = check(threshold=0.25, cost_true_positive=-50)       # a caught positive earns 50
+    assert benefit.details["cost_per_row"] == round((4 * -50 + 2 * 10) / 10, 4)
+
+    with pytest.raises(ValueError, match="threshold must be between 0 and 1"):
+        check(threshold=50)
+    v.task_type = "regression"
+    assert check().skipped

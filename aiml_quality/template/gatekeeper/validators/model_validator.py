@@ -17,6 +17,7 @@ Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     calibration          Predicted probabilities match observed rates (ECE); binary only
     production_comparison  The new model is not worse than the one in production
     train_test_overlap   Test rows (or IDs) that also appear in the train set (contamination)
+    business_cost        Cost of the model's errors at the production threshold; binary only
 
 performance and production_comparison take an optional `confidence` (e.g. 0.95): the test rows
 are resampled with replacement (bootstrap) and the threshold is applied to the pessimistic end of
@@ -657,4 +658,70 @@ def _train_test_overlap(v: ModelValidator, id_columns: list[str] | None = None, 
     return success, message, {
         "matched_on": keys, "test_rows": rows, "overlapping_rows": overlap,
         "overlap_ratio": round(ratio, 6), "max_overlap_ratio": max_overlap_ratio, "sample": sample,
+    }
+
+
+@ModelValidator.register("business_cost")
+def _business_cost(
+    v: ModelValidator,
+    cost_false_positive: float,
+    cost_false_negative: float,
+    cost_true_positive: float = 0.0,
+    cost_true_negative: float = 0.0,
+    threshold: float = 0.5,
+    max_cost_per_row: float | None = None,
+    split: str = "test",
+):
+    """What the model's decisions cost at the threshold it will use in production.
+
+    Each test row is a decision: positive when the probability is >= threshold. A cost per
+    outcome (a benefit as a negative cost) gives the cost per row. The model must cost less than
+    both trivial policies, acting on no row and acting on every row, and at most max_cost_per_row
+    when given. The threshold with the lowest cost on the test set is reported to help choose one.
+    """
+    if v.task_type != "binary":
+        raise NotApplicable("Only applies to binary classification")
+    if not 0 < threshold < 1:
+        raise ValueError(f"threshold must be between 0 and 1, got {threshold!r}")
+    p = v.predictions(split)
+    if p["proba"] is None:
+        raise ValueError("'business_cost' requires the model to implement predict_proba()")
+    classes = getattr(v.model, "classes_", None)
+    positive = classes[1] if classes is not None and len(classes) == 2 else 1
+    actual = p["y"] == positive
+    proba = p["proba"].astype(float)
+    costs = (cost_true_positive, cost_false_positive, cost_false_negative, cost_true_negative)
+
+    def outcome(decide):
+        tp, fp = int((decide & actual).sum()), int((decide & ~actual).sum())
+        fn, tn = int((~decide & actual).sum()), int((~decide & ~actual).sum())
+        per_row = (tp * costs[0] + fp * costs[1] + fn * costs[2] + tn * costs[3]) / len(actual)
+        return per_row, {"tp": tp, "fp": fp, "fn": fn, "tn": tn}
+
+    cost, counts = outcome(proba >= threshold)
+    act_on_none, _ = outcome(np.zeros(len(actual), bool))
+    act_on_all, _ = outcome(np.ones(len(actual), bool))
+    grid = np.round(np.arange(0.01, 1.0, 0.01), 2)
+    curve = [outcome(proba >= t)[0] for t in grid]
+    best = int(np.argmin(curve))
+
+    problems = []
+    baseline = min(act_on_none, act_on_all)
+    if cost >= baseline:
+        cheaper = "acting on no row" if act_on_none <= act_on_all else "acting on every row"
+        problems.append(f"costs {cost:.2f} per row, not less than {cheaper} ({baseline:.2f})")
+    if max_cost_per_row is not None and cost > max_cost_per_row:
+        problems.append(f"costs {cost:.2f} per row > {max_cost_per_row}")
+    summary = (
+        f"{cost:.2f} per row at threshold {threshold} (act on none {act_on_none:.2f}, act on all "
+        f"{act_on_all:.2f}); lowest cost {curve[best]:.2f} at threshold {grid[best]}"
+    )
+    message = ("; ".join(problems) + " | " + summary) if problems else summary
+    return not problems, message, {
+        "threshold": threshold, "cost_per_row": round(cost, 4), "total_cost": round(cost * len(actual), 2),
+        "counts": counts, "act_on_none": round(act_on_none, 4), "act_on_all": round(act_on_all, 4),
+        "best_threshold": float(grid[best]), "best_cost_per_row": round(curve[best], 4),
+        "costs": {"true_positive": costs[0], "false_positive": costs[1],
+                  "false_negative": costs[2], "true_negative": costs[3]},
+        "max_cost_per_row": max_cost_per_row,
     }
