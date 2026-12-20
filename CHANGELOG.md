@@ -20,6 +20,10 @@
   - `test_size` must be between 0 and 1.
   - Watcher: wrong types in a valid YAML file (e.g. `reference_data: bad`, `alerts: {name: bad}`) exit with `2` and a clear message.
   - New built-in business rule `valid_dates`: present values must be dates. `no_future_dates` does not check that.
+- **Fixes from a third QA round (verification of the above):**
+  - A data, model or rules file that cannot be read when the run ends counts as changed (NO-GO): a model rewritten and made unreadable mid-run used to keep GO. Each file is fingerprinted on its own, so one unreadable file no longer drops the fingerprints of the others.
+  - Dates are read value by value (`shared/dates.py`): a column with different valid formats is no longer partly invalid in `valid_dates`, `no_future_dates`, `freshness`, `time_column` and `period_performance`.
+  - `business_cost` suggests a threshold strictly between 0 and 1 that gives exactly the reported lowest cost when used as `threshold` (it could suggest 1, which the check rejects, or a rounded value with a different cost).
 - **Performance per period:** the new `period_performance` check applies a metric bound to every month, quarter or year of the test set (`period: M | Q | Y`, `min_period_size`), so a model that is fine on average but getting worse in the newest periods is caught. Included as a commented example in the default rules.
 
 ## 0.5.0

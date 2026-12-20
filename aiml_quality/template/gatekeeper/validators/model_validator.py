@@ -43,6 +43,7 @@ from sklearn import metrics as skm
 from gatekeeper.validators.result import NotApplicable, ValidationResult
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
+from shared.dates import parse_dates
 
 # metric name -> (function, needs probabilities, higher is better)
 METRICS: dict[str, tuple[Callable, bool, bool]] = {
@@ -105,7 +106,7 @@ def split_data(df: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.
         return df.drop(test_df.index), test_df
     if time_column not in df.columns:
         raise ValueError(f"time_column {time_column!r} is not a column of the data")
-    times = pd.to_datetime(df[time_column], errors="coerce")
+    times = parse_dates(df[time_column])
     if times.isna().any():
         raise ValueError(f"time_column {time_column!r} has {int(times.isna().sum())} missing or invalid dates")
     ordered = times.sort_values(kind="stable")
@@ -498,9 +499,7 @@ def _period_performance(
     test = v.raw_splits()[1]
     if column not in test.columns:
         raise ValueError(f"period_performance: {column!r} is not a column of the test data")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")              # mixed formats are parsed one by one
-        dates = pd.to_datetime(test[column], errors="coerce")
+    dates = parse_dates(test[column])
     invalid = int(dates.isna().sum())
     if invalid:       # their rows would silently drop out of every period
         raise ValueError(f"period_performance: {invalid} of {len(dates)} test rows have no valid date in {column!r}")
@@ -768,9 +767,20 @@ def _business_cost(
     positives, n = int(actual.sum()), len(actual)
     curve = (tp * costs[0] + fp * costs[1] + (positives - tp) * costs[2] + (n - positives - fp) * costs[3]) / n
     best = int(np.argmin(curve))
-    best_threshold, best_cost = float(ranked[last][best]), float(curve[best])
-    if act_on_none < best_cost:
-        best_threshold, best_cost = None, act_on_none
+    best_cost = float(curve[best])
+    # The cheapest decisions hold for any threshold between this probability and the next lower
+    # one: suggest a short number inside that range, inside (0, 1), that gives exactly this cost.
+    upper = float(ranked[last][best])
+    lower = float(ranked[last][best + 1]) if best + 1 < len(last) else 0.0
+    middle = (upper + lower) / 2
+    best_threshold = middle
+    for digits in range(2, 10):
+        candidate = round(middle, digits)
+        if lower < candidate <= upper and 0 < candidate < 1:
+            best_threshold = candidate
+            break
+    if not 0 < best_threshold < 1 or act_on_none < best_cost:
+        best_threshold, best_cost = None, min(act_on_none, best_cost)
 
     problems = []
     baseline = min(act_on_none, act_on_all)
@@ -779,7 +789,7 @@ def _business_cost(
         problems.append(f"costs {cost:.2f} per row, not less than {cheaper} ({baseline:.2f})")
     if max_cost_per_row is not None and cost > max_cost_per_row:
         problems.append(f"costs {cost:.2f} per row > {max_cost_per_row}")
-    lowest = (f"lowest cost {best_cost:.2f} at threshold {best_threshold:.4g}" if best_threshold is not None
+    lowest = (f"lowest cost {best_cost:.2f} at threshold {best_threshold}" if best_threshold is not None
               else f"lowest cost {best_cost:.2f} by acting on no row")
     summary = (
         f"{cost:.2f} per row at threshold {threshold} (act on none {act_on_none:.2f}, act on all "

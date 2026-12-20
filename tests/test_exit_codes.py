@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "aiml_quality" / "template"
@@ -129,3 +130,27 @@ def test_a_file_changed_during_the_run_is_no_go(tmp_path: Path):
     data = json.loads((project / "reports/gatekeeper/latest_report.json").read_text())
     assert data["decision"] == "NO-GO" and data["evidence"]["changed_during_run"] == ["data"]
     assert any(r["name"] == "files_unchanged_during_run" and r["outcome"] == "error" for r in data["results"])
+
+
+def test_a_file_that_cannot_be_read_after_the_run_is_no_go(tmp_path: Path):
+    """QA F01: a model rewritten and made unreadable mid-run used to keep GO."""
+    import os
+
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    subprocess.run([sys.executable, "create_sample_data.py"], cwd=project, check=True, capture_output=True)
+    subprocess.run([sys.executable, "train_sample_model.py"], cwd=project, check=True, capture_output=True)
+    (project / "gatekeeper" / "tests" / "test_99_lock.py").write_text(
+        "import os\n\ndef test_lock():\n    p = 'models/selected_model.pkl'\n"
+        "    open(p, 'wb').write(b'changed')\n    os.chmod(p, 0)\n"
+    )
+    try:
+        run = subprocess.run([sys.executable, "-m", "pytest", "gatekeeper/tests", "-q", "-p", "no:cacheprovider"],
+                             cwd=project, capture_output=True, text=True)
+    finally:
+        os.chmod(project / "models" / "selected_model.pkl", 0o600)
+    data = json.loads((project / "reports/gatekeeper/latest_report.json").read_text())
+    if os.access(project / "models" / "selected_model.pkl", os.R_OK) and os.geteuid() == 0:
+        pytest.skip("running as root: chmod 0 does not stop reads")
+    assert run.returncode == 1, run.stdout[-1500:]
+    assert data["decision"] == "NO-GO" and "model" in data["evidence"]["changed_during_run"]

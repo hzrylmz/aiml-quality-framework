@@ -21,13 +21,17 @@ LIBRARIES = ("pandas", "numpy", "scikit-learn", "great-expectations", "pytest")
 
 
 def fingerprint(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {"path": str(path), "exists": False}
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            digest.update(chunk)
-    return {"path": str(path), "exists": True, "sha256": digest.hexdigest(), "size_bytes": path.stat().st_size}
+    """SHA-256 and size of a file; 'error' when it exists but cannot be read."""
+    try:
+        if not path.is_file():
+            return {"path": str(path), "exists": False}
+        digest = hashlib.sha256()
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        return {"path": str(path), "exists": True, "sha256": digest.hexdigest(), "size_bytes": path.stat().st_size}
+    except OSError as exc:
+        return {"path": str(path), "exists": True, "error": f"{type(exc).__name__}: {exc}"}
 
 
 def git_state(root: Path) -> dict[str, Any] | None:
@@ -81,8 +85,14 @@ def fingerprints(rules: dict[str, Any], root: Path) -> dict[str, dict[str, Any]]
 
 
 def changed_files(before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]]) -> list[str]:
-    """Roles whose file differs between two fingerprintings (changed, created or deleted)."""
-    return [k for k in before if before[k].get("sha256") != (after.get(k) or {}).get("sha256")]
+    """Roles whose file differs between two fingerprintings (changed, created or deleted), or that
+    could not be read either time: a file that cannot be verified counts as changed."""
+    out = []
+    for key, first in before.items():
+        last = after.get(key) or {}
+        if "error" in first or "error" in last or first.get("sha256") != last.get("sha256"):
+            out.append(key)
+    return out
 
 
 def collect(rules: dict[str, Any], root: Path, command: list[str]) -> dict[str, Any]:

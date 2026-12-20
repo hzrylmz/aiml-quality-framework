@@ -45,3 +45,12 @@ def test_valid_dates():
     rule = {"name": "v", "type": "custom", "function": "valid_dates", "params": {"columns": ["d"]}}
     result = BusinessValidator(df).validate_rule(rule)
     assert not result.success and result.details["sample_violation_index"] == ["1", "3"]
+
+
+def test_date_rules_accept_mixed_valid_formats():
+    """QA F02: two valid ISO formats in one column are both dates."""
+    df = pd.DataFrame({"d": ["2026-01-01", "2026-01-02T12:30:00Z", None]})
+    rule = {"name": "v", "type": "custom", "function": "valid_dates", "params": {"columns": ["d"]}}
+    assert BusinessValidator(df).validate_rule(rule).success
+    future = {"name": "f", "type": "custom", "function": "no_future_dates", "params": {"columns": ["d"]}}
+    assert BusinessValidator(df).validate_rule(future).success

@@ -181,3 +181,26 @@ def test_evidence_errors_are_shown(tmp_path: Path):
     for fmt in ("html", "md"):
         text = (tmp_path / "out" / f"latest_report.{fmt}").read_text()
         assert "Could not collect" in text and "TimeoutExpired" in text and "Changed during the run" in text
+
+
+def test_one_unreadable_file_keeps_the_other_fingerprints_and_counts_as_changed(tmp_path: Path, monkeypatch):
+    """QA F01 / F04: a file that cannot be read is reported on its own and can never pass as unchanged."""
+    from shared import evidence
+
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "gatekeeper_rules.yaml").write_text("x: 1\n")
+    (tmp_path / "data.csv").write_text("a\n1\n")
+    rules = {"dataset": {"path": "data.csv"}, "model_gate": {"model_path": "m.pkl"}}
+    real_open = Path.open
+
+    def failing_open(self, *args, **kwargs):
+        if self.name == "data.csv":
+            raise PermissionError("denied")
+        return real_open(self, *args, **kwargs)
+
+    before = evidence.fingerprints(rules, tmp_path)
+    monkeypatch.setattr(Path, "open", failing_open)
+    after = evidence.fingerprints(rules, tmp_path)
+    assert "sha256" in after["rules"] and "PermissionError" in after["data"]["error"]
+    assert evidence.changed_files(before, after) == ["data"]
+    assert evidence.changed_files(after, after) == ["data"]          # unreadable both times: not verified

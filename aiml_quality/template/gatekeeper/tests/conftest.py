@@ -210,14 +210,15 @@ def _check_files_unchanged(engine: DecisionEngine) -> None:
         return
     try:
         changed = changed_files(before, fingerprints(load_rules(), project_root()))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - the files cannot be verified: fail safe
         engine.evidence.setdefault("errors", {})["files_after_run"] = f"{type(exc).__name__}: {exc}"
-        return
+        changed = list(before)
     if changed:
         engine.evidence["changed_during_run"] = changed
         paths = ", ".join(before[k]["path"] for k in changed)
         engine.add(TestResult("files_unchanged_during_run", "evidence::files_unchanged_during_run", "other",
-                              "error", "NO-GO", f"Changed while the gate was running: {paths}. Run it again."))
+                              "error", "NO-GO",
+                              f"Changed while the gate was running, or could not be read to verify: {paths}. Run it again."))
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:

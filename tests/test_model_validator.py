@@ -480,7 +480,27 @@ def test_business_cost_rejects_nan_probabilities_and_finds_the_exact_minimum():
     exact = v.validate_check({"name": "c", "type": "business_cost", "params": {
         "cost_false_positive": 10, "cost_false_negative": 10, "threshold": 0.5002}})
     assert exact.details["cost_per_row"] == 0.0 and exact.details["best_cost_per_row"] == 0.0
-    assert exact.details["best_threshold"] == 0.5002
+    assert 0.5001 < exact.details["best_threshold"] <= 0.5002
+
+    def cost_at(threshold):
+        return v.validate_check({"name": "c", "type": "business_cost", "params": {
+            "cost_false_positive": 10, "cost_false_negative": 10, "threshold": threshold}}).details
+
+    # The suggestion is usable as it is printed and gives the cost it promises (QA F03 / F05)
+    edges = pd.DataFrame({"p": [0.0, 1.0], "y": [0, 1]})
+    v._splits, _ = (edges, edges), v._pred_cache.clear()
+    suggested = cost_at(0.5)["best_threshold"]
+    assert 0 < suggested < 1 and cost_at(suggested)["cost_per_row"] == 0.0
+    rng = np.random.default_rng(9)
+    noisy = pd.DataFrame({"p": rng.uniform(size=600), "y": rng.integers(0, 2, 600)})
+    noisy["p"] = (noisy["p"] + noisy["y"]) / 2
+    v._splits, _ = (noisy, noisy), v._pred_cache.clear()
+    first = v.validate_check({"name": "c", "type": "business_cost", "params": {
+        "cost_false_positive": 10, "cost_false_negative": 30, "threshold": 0.5}}).details
+    again = v.validate_check({"name": "c", "type": "business_cost", "params": {
+        "cost_false_positive": 10, "cost_false_negative": 30, "threshold": first["best_threshold"]}}).details
+    assert again["cost_per_row"] == first["best_cost_per_row"]
+    assert str(first["best_threshold"]) in f"{first['best_threshold']}" and len(str(first["best_threshold"])) <= 8
 
     nan = pd.DataFrame({"p": [0.9, np.nan], "y": [1, 0]})
     v._splits, _ = (nan, nan), v._pred_cache.clear()

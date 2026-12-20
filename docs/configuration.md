@@ -143,7 +143,7 @@ Built-in custom rules:
 | `function` | What it checks | `params` |
 |---|---|---|
 | `no_future_dates` | No date after today in the given columns (row level); any time today is fine. Values that are not dates are not checked here: use `valid_dates` for that | `columns: [...]` |
-| `valid_dates` | Every value that is present is a date: `not-a-date` or `2026-13-45` is a violation (row level). Missing values are left to a not-null rule | `columns: [...]` |
+| `valid_dates` | Every value that is present is a date: `not-a-date` or `2026-13-45` is a violation (row level). Missing values are left to a not-null rule. Each value is read on its own, so different valid formats in one column (`2026-01-01`, `2026-01-02T12:30:00Z`) are all dates; every date rule and check reads dates this way | `columns: [...]` |
 | `min_class_ratio` | Every class of the target is at least `min_ratio` of the rows. Only classes present in the data are counted: a class that is missing entirely is caught by `expect_column_distinct_values_to_equal_set` | `column`, `min_ratio` |
 | `freshness` | The newest date in a column is at most `max_age_days` old: catches a stale extract, such as a stuck ETL job or an old file delivered as new. Counted in calendar days from the day the gate runs, so a rerun on the same data months later fails | `column`, `max_age_days` |
 
@@ -250,7 +250,7 @@ Accuracy and AUC treat every error the same; the business does not. For churn, a
 - `max_cost_per_row` adds a budget. A benefit is a negative cost: `cost_true_positive: -50` for a customer kept.
 - The report gives the cost per row and in total, the counts of each outcome, both policies, and the threshold with the lowest cost on the test set. Use that to choose `threshold`; it is computed on the test set, so treat it as a guide rather than a tuned value.
 
-On the sample data with a false negative at 100 and a false positive at 10, the default threshold of 0.5 costs 23.22 per row, more than sending an offer to every customer (7.65): the check fails and reports that a threshold of 0.061 would cost 6.58. With the default costs (10 / 30) and threshold 0.3 it costs 4.90, against 7.05 and 7.65 for the two policies; the cheapest threshold is 0.276 (4.43). The cheapest threshold is exact: every distinct probability of the test set is tried.
+On the sample data with a false negative at 100 and a false positive at 10, the default threshold of 0.5 costs 23.22 per row, more than sending an offer to every customer (7.65): the check fails and reports that a threshold of 0.061 would cost 6.58. With the default costs (10 / 30) and threshold 0.3 it costs 4.90, against 7.05 and 7.65 for the two policies; the cheapest threshold is 0.2759 (4.43). The cheapest threshold is exact: every distinct probability of the test set is tried, and the suggested value is a short number between 0 and 1 that gives exactly that cost when you set it as `threshold`.
 
 ### Splitting by time
 

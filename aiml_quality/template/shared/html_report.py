@@ -206,7 +206,9 @@ def evidence_rows(ev: dict[str, Any], t) -> list[tuple[str, str]]:
     rows = []
     for key, f in (ev.get("files") or {}).items():
         label = t(f"ev_file_{key}") if t(f"ev_file_{key}") != f"ev_file_{key}" else key
-        if f.get("exists"):
+        if f.get("error"):
+            rows.append((label, f"{f['path']} · {t('ev_error')}: {f['error']}"))
+        elif f.get("exists"):
             rows.append((label, f"{f['path']} · sha256 {f['sha256'][:12]} · {f['size_bytes']:,} B"))
         else:
             rows.append((label, f"{f['path']} · {t('ev_missing')}"))
