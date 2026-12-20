@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - **Exit code follows the decision:** `pytest gatekeeper/tests` now exits with `0` = GO, `1` = NO-GO and `10` = CONDITIONAL GO (it used to be `1` for both failures), so a pipeline can deploy, stop or wait for an approval without reading the report. pytest's own error codes (`2`–`5`) are unchanged. CI steps still fail on CONDITIONAL GO; allow it with `pytest gatekeeper/tests || [ $? -eq 10 ]`.
 - **Train / test contamination:** the new `train_test_overlap` model check fails when test rows also appear in the train set, matched on `id_columns` (the same customer on both sides) or on whole rows. It uses the data before `drop_columns`. Added to the default rules and the regression / multiclass examples by `customer_id`, as `NO-GO`.
@@ -18,7 +18,12 @@
   - `no_future_dates` allows any time today, as documented (it compared with the current time).
   - Watcher: a missing `reference_data` / `current_data` path or invalid YAML exits with `2` (could not run) instead of `1` (critical drift).
   - The sample's inline example test is skipped when your data does not have its columns, so a new dataset needs only YAML.
-- **Upgrading:** `configs/*.yaml` is never changed by `aiml-quality upgrade`, so add the new rules and `confidence` to your own config by hand if you want them; see `docs/configuration.md`.
+
+**Upgrading from 0.4.0:** `pip install -U aiml-quality-framework`, then in your project `aiml-quality upgrade --dry-run` and `aiml-quality upgrade`. The fixes come with the framework files. `configs/*.yaml` is never changed, so to use the new checks add them by hand (see `docs/configuration.md` or a fresh `aiml-quality init`): `train_test_overlap` under `model_gate.checks`, `freshness` under `business_rules`, `confidence: 0.95` under the `performance` and `production_comparison` params.
+
+Behaviour changes to check in your pipeline:
+- CONDITIONAL GO now exits with `10` instead of `1`. A CI step still fails on it; allow it with `pytest gatekeeper/tests || [ $? -eq 10 ]` if you want to continue.
+- A check that crashes (e.g. a misspelt column) is now `NO-GO` even when its rule is `CONDITIONAL GO`, and a metric that cannot be computed no longer passes. A gate that used to give GO or CONDITIONAL GO can now give NO-GO: that is the point, read the reason in the report.
 
 ## 0.4.0
 
