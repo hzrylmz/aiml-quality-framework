@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from shared.config_loader import load_yaml, project_root
 from shared.data_loader import DataLoader
 
@@ -81,7 +83,13 @@ def _validate_alerts(alerts: list[dict[str, Any]]) -> None:
 
 class DriftMonitor:
     def __init__(self, config_path: str = ALERTS_FILE):
-        self.config = load_yaml(config_path)
+        try:
+            self.config = load_yaml(config_path)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"{config_path} is not valid YAML: {exc}") from None
+        for key in ("reference_data", "current_data"):
+            if not (self.config.get(key) or {}).get("path"):
+                raise ValueError(f"{config_path}: '{key}.path' is missing")
         self.alerts_cfg: list[dict[str, Any]] = self.config.get("alerts") or []
         _validate_alerts(self.alerts_cfg)
         self.reference = DataLoader(self.config["reference_data"]["path"])

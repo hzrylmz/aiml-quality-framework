@@ -248,7 +248,7 @@ Ek kurallar:
 
 - **SKIPPED** testler kararı etkilemez, raporda not olarak listelenir.
 - Severity değeri tanımsız olan bir test başarısız olursa güvenli tarafta kalınır ve test `NO-GO` sayılır.
-- Hazırlık aşamasında oluşan hatalar da `NO-GO` sayılır (ör. veri dosyası yoksa).
+- Çalışamayan bir kontrol (veri dosyası yok, kolon adı yanlış yazılmış, setup / teardown / toplama hatası) severity değeri ne olursa olsun `NO-GO` sayılır. Ölçülemeyen bir değer (ör. tek sınıflı veride AUC) hiçbir zaman geçmiş sayılmaz.
 - Yeni model canlıdaki modelden kötü olmamalıdır (`production_comparison`); bu kontrol `models/production_model.pkl` oluşana kadar `SKIPPED` olur.
 - Performans eşikleri ve canlıdaki modelle karşılaştırma, %95 bootstrap güven aralığının kötümser ucuna göre değerlendirilir (`confidence`); küçük ya da şanslı bir test seti geçemez.
 - Test satırları eğitim verisinde de bulunmamalıdır (`train_test_overlap`, `customer_id`'ye göre); yoksa test skorları olduğundan iyi görünür.

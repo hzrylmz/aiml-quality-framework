@@ -92,3 +92,23 @@ def test_a_check_that_crashes_is_no_go_whatever_its_severity(tmp_path: Path):
     data = json.loads((project / "reports/gatekeeper/latest_report.json").read_text())
     typo = next(r for r in data["results"] if r["name"] == "typo_in_column")
     assert typo["outcome"] == "error" and typo["severity"] == "NO-GO" and "Check could not run" in typo["message"]
+
+
+def test_new_data_needs_only_yaml(tmp_path: Path):
+    """With other data and its own YAML rules, the sample's example test is skipped, not failed."""
+    import pandas as pd
+
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    pd.DataFrame({"x": range(200), "y": [0, 1] * 100}).to_parquet(project / "data" / "mine.parquet")
+    rules_file = project / "configs" / "gatekeeper_rules.yaml"
+    rules = yaml.safe_load(rules_file.read_text())
+    rules["dataset"]["path"] = "data/mine.parquet"
+    rules["data_quality"] = [{"name": "rows", "expectation": "expect_table_row_count_to_be_between",
+                              "kwargs": {"min_value": 100}, "severity": "NO-GO"}]
+    rules["business_rules"] = []
+    rules_file.write_text(yaml.safe_dump(rules, sort_keys=False))
+    run = subprocess.run([sys.executable, "-m", "pytest", "gatekeeper/tests", "-q", "-p", "no:cacheprovider", "-rs"],
+                         cwd=project, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout[-1500:]
+    assert "example rule for the sample data" in run.stdout

@@ -92,3 +92,16 @@ def test_watcher_end_to_end(tmp_path: Path):
     assert data["status"] == "critical"
     assert {a["name"] for a in data["alerts"]} == {"dataset_drift", "monthly_charges_drift"}
     assert (project / "reports/watcher/latest_drift_report.html").stat().st_size > 0
+
+
+@pytest.mark.parametrize("content, error", [
+    ("current_data: { path: data/live_data.parquet }\n", "'reference_data.path' is missing"),
+    ("reference_data: [unterminated\n", "is not valid YAML"),
+])
+def test_config_errors_exit_with_2(tmp_path: Path, content: str, error: str):
+    """A broken config means 'could not run' (2), never 'critical drift' (1)."""
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    (project / "configs" / "watcher_alerts.yaml").write_text(content)
+    run = subprocess.run([sys.executable, "-m", "watcher.run_monitoring"], cwd=project, capture_output=True, text=True)
+    assert run.returncode == 2 and error in run.stderr, run.stderr[-1500:]

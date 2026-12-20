@@ -54,6 +54,8 @@ Every rule has a `severity`:
 
 The Turkish spelling `KOŞULLU GO` is accepted as well. A rule without a severity defaults to `NO-GO`.
 
+**A check that could not run is `NO-GO`, whatever its severity.** That covers an exception inside a check (a misspelt column, an empty threshold list), a failing fixture in setup or teardown, and a test file that cannot be collected. The report lists it as an error with the reason. A check never passes on a value it could not measure: a metric that cannot be computed (e.g. `roc_auc` with one class in the test set) is an error, and a check with nothing to measure (no production model, no segment large enough) is `SKIPPED` with its reason.
+
 ## Rule names
 
 Every rule needs a `name`, and names must be unique across `data_quality`, `business_rules` and `model_gate.checks`: the name is the test id (`pytest -k <name>`) and the key in reports. A missing or duplicate name stops the run with an error that lists the offending names and sections.
@@ -127,8 +129,8 @@ Built-in custom rules:
 
 | `function` | What it checks | `params` |
 |---|---|---|
-| `no_future_dates` | No date after today in the given columns (row level) | `columns: [...]` |
-| `min_class_ratio` | Every class of the target is at least `min_ratio` of the rows | `column`, `min_ratio` |
+| `no_future_dates` | No date after today in the given columns (row level); any time today is fine. Values that are not dates are not checked: use a GX rule such as `expect_column_values_to_not_be_null` for that | `columns: [...]` |
+| `min_class_ratio` | Every class of the target is at least `min_ratio` of the rows. Only classes present in the data are counted: a class that is missing entirely is caught by `expect_column_distinct_values_to_equal_set` | `column`, `min_ratio` |
 | `freshness` | The newest date in a column is at most `max_age_days` old: catches a stale extract, such as a stuck ETL job or an old file delivered as new. Counted in calendar days from the day the gate runs, so a rerun on the same data months later fails | `column`, `max_age_days` |
 
 ```yaml
@@ -139,7 +141,7 @@ Built-in custom rules:
     severity: CONDITIONAL GO
 ```
 
-For a one-off rule, you can also write a plain pytest test with `@pytest.mark.severity("CONDITIONAL GO")`; see `test_02_business_rules.py`.
+For a one-off rule, you can also write a plain pytest test with `@pytest.mark.severity("CONDITIONAL GO")`; see `test_02_business_rules.py`. Its example test belongs to the sample data and is skipped when your data does not have its columns; delete it once you have your own rules.
 
 ## Model gate (scikit-learn)
 
@@ -179,9 +181,9 @@ model_gate:
 |---|---|---|
 | `performance` | Metric thresholds on the test set; with `confidence`, on the pessimistic end of the bootstrap interval | `min: {metric: value}`, `max: {metric: value}`, `split`, `confidence`, `n_bootstrap` (default 1000) |
 | `train_test_gap` | Overfitting: relative degradation from train to test | `metrics: [...]`, `max_relative_degradation` |
-| `feature_drift` | Feature distribution shift between train and test (PSI) | `max_psi`, `columns`, `bins` |
+| `feature_drift` | Feature distribution shift between train and test (PSI). A column with no values in train or test fails: there is nothing to compare | `max_psi`, `columns`, `bins` |
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
-| `segment_performance` | Performance bound in every categorical segment | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
+| `segment_performance` | Performance bound in every categorical segment. Segments smaller than `min_segment_size` or where the metric cannot be computed (e.g. `roc_auc` with one class) are listed as not measured; `SKIPPED` if no segment can be measured | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
 | `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap` |
 | `train_test_overlap` | Test rows that also appear in the train set (contamination), which make the test scores look better than they are. Matched on `id_columns` (the same customer on both sides), or on every column when left out (duplicated records). Uses the data before `drop_columns`, so ID columns the model does not see can be used | `id_columns`, `max_overlap_ratio` (default 0) |

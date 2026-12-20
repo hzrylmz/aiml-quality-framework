@@ -29,3 +29,12 @@ def test_freshness():
     assert freshness(["2020-01-01", None]).success is False                       # strings are parsed
     assert freshness(pd.Series([today], dtype="datetime64[ns]").dt.tz_localize("UTC")).success
     assert not freshness([None, "not a date"]).success
+
+
+def test_no_future_dates_allows_any_time_today():
+    today = pd.Timestamp.now().normalize()
+    df = pd.DataFrame({"d": [today + pd.Timedelta(hours=23, minutes=59, seconds=59),
+                             today + pd.Timedelta(days=1), "not a date"]})
+    rule = {"name": "nf", "type": "custom", "function": "no_future_dates", "params": {"columns": ["d"]}}
+    result = BusinessValidator(df).validate_rule(rule)
+    assert result.details["violations"] == 1 and result.details["sample_violation_index"] == ["1"]

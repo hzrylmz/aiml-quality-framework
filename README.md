@@ -246,7 +246,7 @@ Additional rules:
 
 - **SKIPPED** tests do not affect the decision; they are listed as notes in the report.
 - A failed test without a severity is treated as `NO-GO` (fail safe).
-- Errors during test setup (e.g. a missing data file) also count as `NO-GO`.
+- A check that could not run (a missing data file, a misspelt column, an error in setup, teardown or collection) counts as `NO-GO`, whatever its severity. A value that cannot be measured (e.g. AUC with one class) never passes.
 - A new model must not be worse than the one in production (`production_comparison`); this check is `SKIPPED` until `models/production_model.pkl` exists.
 - Performance thresholds and the comparison with production are checked on the pessimistic end of a 95% bootstrap confidence interval (`confidence`), so a small or lucky test set cannot pass.
 - Test rows must not also be in the train set (`train_test_overlap`, by `customer_id`): otherwise the test scores look better than they are.

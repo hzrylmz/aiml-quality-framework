@@ -110,14 +110,15 @@ class BusinessValidator:
 
 @BusinessValidator.register("no_future_dates")
 def no_future_dates(df: pd.DataFrame, columns: list[str]) -> pd.Series:
-    """The given date columns must not contain dates after today."""
-    now = pd.Timestamp.now(tz=None)
+    """The given date columns must not contain dates after today (any time today is fine).
+    Values that are not dates are not checked here."""
+    today = pd.Timestamp.now().normalize()
     mask = pd.Series(True, index=df.index)
     for col in columns:
         values = pd.to_datetime(df[col], errors="coerce")
         if values.dt.tz is not None:
             values = values.dt.tz_localize(None)
-        mask &= values.isna() | (values <= now)
+        mask &= values.isna() | (values.dt.normalize() <= today)
     return mask
 
 

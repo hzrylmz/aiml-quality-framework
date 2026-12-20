@@ -6,6 +6,18 @@
 - **Train / test contamination:** the new `train_test_overlap` model check fails when test rows also appear in the train set, matched on `id_columns` (the same customer on both sides) or on whole rows. It uses the data before `drop_columns`. Added to the default rules and the regression / multiclass examples by `customer_id`, as `NO-GO`.
 - **Freshness:** the new built-in business rule `freshness` fails when the newest date in a column is older than `max_age_days` (a stale extract). Added to the default rules for `last_activity_date` (30 days, `CONDITIONAL GO`).
 - **Confidence intervals:** `performance` and `production_comparison` take an optional `confidence` (e.g. `0.95`). The test rows are resampled (bootstrap, `n_bootstrap`, default 1000, seeded with `random_state`) and the threshold applies to the pessimistic end of the interval: the lower end for `min`, the upper end for `max`. `production_comparison` scores both models on the same resamples (paired bootstrap, a non-inferiority test). The report shows the intervals. On in the default rules and the regression / multiclass examples.
+- **Fail-safe fixes** (from an independent QA review):
+  - A check that could not run is now an error and `NO-GO`, whatever its severity: an exception inside a check, a failing teardown (it used to be ignored and could give GO), a test file that cannot be collected with `--continue-on-collection-errors` (it used to exit with `0`).
+  - The exit code only follows the decision when the report accounts for every failure pytest counted; otherwise pytest's own code is kept.
+  - A partial run that adds an extra test file next to a subset of the gate can no longer be written as a full run.
+  - Metrics that cannot be computed (NaN, e.g. `roc_auc` with one class) raise instead of passing every threshold; bootstrap intervals use only the resamples a metric can be computed on. The JSON report writes `null` instead of `NaN`.
+  - `segment_performance` measures every segment large enough (it used to skip regression segments with a constant target) and is `SKIPPED` when no segment can be measured instead of passing with "All 0 segments". The metric is validated first.
+  - `feature_drift` / `label_drift` fail on a column with no values in train or test instead of reporting PSI 0.
+  - `performance`, `train_test_gap` and `production_comparison` reject an empty threshold or metric list.
+  - `train_test_overlap` matches the same numeric ID read as int in one file and float in the other.
+  - `no_future_dates` allows any time today, as documented (it compared with the current time).
+  - Watcher: a missing `reference_data` / `current_data` path or invalid YAML exits with `2` (could not run) instead of `1` (critical drift).
+  - The sample's inline example test is skipped when your data does not have its columns, so a new dataset needs only YAML.
 - **Upgrading:** `configs/*.yaml` is never changed by `aiml-quality upgrade`, so add the new rules and `confidence` to your own config by hand if you want them; see `docs/configuration.md`.
 
 ## 0.4.0

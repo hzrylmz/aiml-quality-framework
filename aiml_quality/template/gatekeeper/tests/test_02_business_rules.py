@@ -26,7 +26,11 @@ def test_business_rule(rule, business_validator, check_result):
 # ---------------------------------------------------------------------------
 @pytest.mark.severity("CONDITIONAL GO")
 def test_example_inline_rule_tenure_consistency(dataset, record_property):
-    """tenure_months must not exceed the months between signup_date and last_activity_date."""
+    """tenure_months must not exceed the months between signup_date and last_activity_date.
+    An example for the sample data: skipped when your data does not have these columns."""
+    needed = {"tenure_months", "signup_date", "last_activity_date"}
+    if not needed <= set(dataset.columns):
+        pytest.skip(f"example rule for the sample data; columns not in this dataset: {sorted(needed - set(dataset.columns))}")
     months_between = (dataset["last_activity_date"] - dataset["signup_date"]).dt.days / 30.44
     violations = int((dataset["tenure_months"] > months_between.round() + 1).sum())
     record_property("message", f"{violations} rows have tenure_months inconsistent with the date range")
