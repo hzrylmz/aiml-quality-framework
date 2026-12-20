@@ -107,7 +107,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Decision : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 15 passed, 10 skipped in 1.50s ========================
+======================== 16 passed, 11 skipped in 1.50s ========================
 ```
 
 ### 🎬 Try three scenarios
@@ -115,7 +115,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Command | Result |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. There is no model yet, so the model tests are `SKIPPED`. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. The model checks run too (25 tests); only the comparison with the production model is `SKIPPED` until one exists. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. The model checks run too (27 tests); only the comparison with the production model is `SKIPPED` until one exists. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Duplicate IDs, out-of-range ages, future dates and more are caught; the model tests are `SKIPPED` because the data already failed. |
 
 ### 🔭 Try the Watcher
@@ -248,6 +248,8 @@ Additional rules:
 - A failed test without a severity is treated as `NO-GO` (fail safe).
 - Errors during test setup (e.g. a missing data file) also count as `NO-GO`.
 - A new model must not be worse than the one in production (`production_comparison`); this check is `SKIPPED` until `models/production_model.pkl` exists.
+- Test rows must not also be in the train set (`train_test_overlap`, by `customer_id`): otherwise the test scores look better than they are.
+- The data must be recent: its newest `last_activity_date` at most 30 days old (`freshness`, `CONDITIONAL GO`).
 - If data quality or business rules have a `NO-GO` failure, the model tests are `SKIPPED` (`model_gate.require_data_go`, on by default). `CONDITIONAL GO` violations do not block them.
 - A **partial run** (`-k`, `-m`, a single file or test, `-x`) is flagged as `PARTIAL RUN` and written to `partial_report.*`, so it never replaces `latest_report.*`.
 

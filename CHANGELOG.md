@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **Exit code follows the decision:** `pytest gatekeeper/tests` now exits with `0` = GO, `1` = NO-GO and `10` = CONDITIONAL GO (it used to be `1` for both failures), so a pipeline can deploy, stop or wait for an approval without reading the report. pytest's own error codes (`2`–`5`) are unchanged. CI steps still fail on CONDITIONAL GO; allow it with `pytest gatekeeper/tests || [ $? -eq 10 ]`.
+- **Train / test contamination:** the new `train_test_overlap` model check fails when test rows also appear in the train set, matched on `id_columns` (the same customer on both sides) or on whole rows. It uses the data before `drop_columns`. Added to the default rules and the regression / multiclass examples by `customer_id`, as `NO-GO`.
+- **Freshness:** the new built-in business rule `freshness` fails when the newest date in a column is older than `max_age_days` (a stale extract). Added to the default rules for `last_activity_date` (30 days, `CONDITIONAL GO`).
+- **Upgrading:** `configs/*.yaml` is never changed by `aiml-quality upgrade`, so add the two rules to your own config by hand if you want them; see `docs/configuration.md`.
 
 ## 0.4.0
 

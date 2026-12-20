@@ -126,6 +126,14 @@ business_rules:
     params: { column: churn, min_ratio: 0.05 }
     severity: CONDITIONAL GO
 
+  - name: data_is_fresh
+    # The newest record must be at most max_age_days old: catches a stale extract
+    # (a stuck ETL job, an old file delivered as new). Measured from the day the gate runs.
+    type: custom
+    function: freshness
+    params: { column: last_activity_date, max_age_days: 30 }
+    severity: CONDITIONAL GO
+
 # ---------------------------------------------------------------------
 # 3) MODEL GATE  (scikit-learn + numpy)
 #    If models/selected_model.pkl is missing these tests are SKIPPED automatically.
@@ -134,7 +142,7 @@ business_rules:
 #
 #    Check types: performance | train_test_gap | feature_drift |
 #                 label_drift | segment_performance | leakage | calibration |
-#                 production_comparison
+#                 production_comparison | train_test_overlap
 #    Metrics: binary     -> accuracy, balanced_accuracy, precision, recall, f1,
 #                           f1_macro, roc_auc, log_loss, brier
 #             multiclass -> the same except brier
@@ -158,6 +166,14 @@ model_gate:
   random_state: 42
 
   checks:
+    - name: no_train_test_overlap
+      # The same customer in train and test inflates the test scores (contamination).
+      # id_columns: match on these columns; leave it out to match identical rows.
+      # Several rows per customer are expected? Split by customer, or relax max_overlap_ratio.
+      type: train_test_overlap
+      params: { id_columns: [customer_id], max_overlap_ratio: 0.0 }
+      severity: NO-GO
+
     - name: test_performance_threshold
       type: performance
       params:

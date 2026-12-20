@@ -109,7 +109,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Karar : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 15 passed, 10 skipped in 1.50s ========================
+======================== 16 passed, 11 skipped in 1.50s ========================
 ```
 
 ### 🎬 Üç senaryoyu deneyin
@@ -117,7 +117,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Komut | Sonuç |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model henüz olmadığı için model testleri `SKIPPED` geçer. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model kontrolleri de çalışır (25 test); yalnızca canlıdaki modelle karşılaştırma, canlıda bir model olana kadar `SKIPPED` olur. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model kontrolleri de çalışır (27 test); yalnızca canlıdaki modelle karşılaştırma, canlıda bir model olana kadar `SKIPPED` olur. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır; veri zaten kapıdan geçemediği için model testleri `SKIPPED` olur. |
 
 ### 🔭 Watcher'ı deneyin
@@ -250,6 +250,8 @@ Ek kurallar:
 - Severity değeri tanımsız olan bir test başarısız olursa güvenli tarafta kalınır ve test `NO-GO` sayılır.
 - Hazırlık aşamasında oluşan hatalar da `NO-GO` sayılır (ör. veri dosyası yoksa).
 - Yeni model canlıdaki modelden kötü olmamalıdır (`production_comparison`); bu kontrol `models/production_model.pkl` oluşana kadar `SKIPPED` olur.
+- Test satırları eğitim verisinde de bulunmamalıdır (`train_test_overlap`, `customer_id`'ye göre); yoksa test skorları olduğundan iyi görünür.
+- Veri güncel olmalıdır: en yeni `last_activity_date` en fazla 30 gün önce olmalı (`freshness`, `KOŞULLU GO`).
 - Veri kalitesi veya iş kurallarında `NO-GO` ihlali varsa model testleri `SKIPPED` olur (`model_gate.require_data_go`, varsayılan olarak açık). `KOŞULLU GO` ihlalleri model testlerini engellemez.
 - **Kısmi koşu** (`-k`, `-m`, tek dosya veya tek test, `-x`) `KISMİ KOŞU` olarak işaretlenir ve `partial_report.*` dosyasına yazılır; `latest_report.*` dosyasının yerini hiçbir zaman almaz.
 
@@ -367,6 +369,8 @@ Sonra YAML'dan çağırın:
     severity: KOŞULLU GO
 ```
 
+Hazır özel kurallar: `no_future_dates` (ileri tarih yok), `min_class_ratio` (sınıf dengesi) ve `freshness` (en yeni kayıt en fazla `max_age_days` gün önce olmalı; takılan bir ETL'i ya da yeni diye gelen eski bir dosyayı yakalar).
+
 </details>
 
 <details>
@@ -390,6 +394,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `label_drift` | Hedef dağılımı farkı (PSI) | `max_psi: 0.1` |
 | `segment_performance` | Her kategori segmentinde başarı sınırı | `metric: roc_auc`, `min_value: 0.6` veya `metric: mae`, `max_value: 15`, `columns: [region]` |
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
+| `train_test_overlap` | Test verisindeki satırlar veya ID'ler eğitim verisinde de var mı (contamination)? `id_columns` verilmezse satırın tamamı karşılaştırılır | `id_columns: [customer_id]`, `max_overlap_ratio: 0.0` |
 | `calibration` | Tahmin edilen olasılıklar gözlenen oranlarla örtüşüyor mu (ECE, yalnızca ikili); HTML raporda grafik olarak çizilir | `max_ece: 0.05`, `bins: 10` |
 | `production_comparison` | Yeni model, aynı test verisinde canlıdaki modelden kötü mü? Canlıda model yokken atlanır | `metrics: [roc_auc]`, `max_relative_degradation: 0.02`, `production_model_path` |
 

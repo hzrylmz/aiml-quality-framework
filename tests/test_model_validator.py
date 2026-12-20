@@ -114,3 +114,40 @@ def test_checks_that_do_not_apply_are_skipped(data):
     for check_type in ("calibration", "leakage"):
         result = v.validate_check({"name": "c", "type": check_type})
         assert result.skipped and "Only applies to binary" in result.message
+
+
+def test_train_test_overlap_by_id_and_by_row(tmp_path: Path):
+    rng = np.random.default_rng(1)
+    df = pd.DataFrame({"customer_id": np.arange(200), "x": rng.normal(size=200), "y": rng.integers(0, 2, 200)})
+    cfg = {"model_path": "unused.pkl", "label": "y", "drop_columns": ["customer_id"]}
+
+    def check(frame, **params):
+        return ModelValidator(cfg, df=frame).validate_check(
+            {"name": "overlap", "type": "train_test_overlap", "params": params}
+        )
+
+    clean = check(df, id_columns=["customer_id"])
+    assert clean.success and clean.details["overlapping_rows"] == 0, clean.message
+
+    # Several rows per customer: a random split puts the same customer on both sides,
+    # even though customer_id is in drop_columns
+    repeated = pd.concat([df, df.assign(x=df["x"] + 1)], ignore_index=True)
+    by_id = check(repeated, id_columns=["customer_id"])
+    assert not by_id.success and by_id.details["overlapping_rows"] > 0
+    assert by_id.details["sample"] and "customer_id" in by_id.details["sample"][0]
+    assert check(repeated, id_columns=["customer_id"], max_overlap_ratio=1.0).success
+    assert check(repeated).success                       # rows differ in x: no identical records
+
+    duplicated = pd.concat([df, df], ignore_index=True)  # identical records
+    assert not check(duplicated).success
+
+    # Separate train / test files
+    df.iloc[:150].to_parquet(tmp_path / "train.parquet")
+    df.iloc[140:].to_parquet(tmp_path / "test.parquet")  # 10 shared rows
+    files = ModelValidator({**cfg, "train_path": str(tmp_path / "train.parquet"),
+                            "test_path": str(tmp_path / "test.parquet")})
+    result = files.validate_check({"name": "o", "type": "train_test_overlap", "params": {"id_columns": ["customer_id"]}})
+    assert not result.success and result.details["overlapping_rows"] == 10
+
+    with pytest.raises(ValueError, match="id_columns not found"):
+        check(df, id_columns=["no_such_column"])

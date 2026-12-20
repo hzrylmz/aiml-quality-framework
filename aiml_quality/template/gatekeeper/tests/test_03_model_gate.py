@@ -3,7 +3,7 @@
 If models/selected_model.pkl is missing, every test in this file is SKIPPED
 automatically and the decision engine only lists them as notes. Once a model
 is added, the checks under configs/gatekeeper_rules.yaml -> model_gate.checks
-(performance, overfitting, drift, segments, leakage) become active.
+(train/test overlap, performance, overfitting, drift, segments, leakage, ...) become active.
 
 With model_gate.require_data_go: true (default), the model tests are also SKIPPED
 when data_quality or business_rules already has a NO-GO failure: metrics computed on

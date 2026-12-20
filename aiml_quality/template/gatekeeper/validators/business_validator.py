@@ -131,3 +131,18 @@ def min_class_ratio(df: pd.DataFrame, column: str, min_ratio: float) -> tuple[bo
         f"Least represented class '{worst_class}': {worst_ratio * 100:.2f}% "
         f"(minimum {min_ratio * 100:.2f}%)"
     )
+
+
+@BusinessValidator.register("freshness")
+def freshness(df: pd.DataFrame, column: str, max_age_days: float) -> tuple[bool, str]:
+    """The newest date in a column must be at most max_age_days old (stale data check)."""
+    values = pd.to_datetime(df[column], errors="coerce")
+    if values.dt.tz is not None:
+        values = values.dt.tz_localize(None)
+    newest = values.max()
+    if pd.isna(newest):
+        return False, f"'{column}' has no valid dates"
+    age = max((pd.Timestamp.now().normalize() - newest.normalize()).days, 0)   # calendar days
+    return age <= max_age_days, (
+        f"Newest '{column}': {newest:%Y-%m-%d}, {age} day{'' if age == 1 else 's'} old (maximum {max_age_days:g})"
+    )

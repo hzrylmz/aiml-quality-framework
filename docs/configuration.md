@@ -123,7 +123,21 @@ A custom rule can return either:
 - a boolean `pd.Series`, where rows that are `False` count as violations (and `max_violation_ratio` applies), or
 - a `(bool, message)` tuple for a table-level pass/fail decision.
 
-Built-in custom rules: `no_future_dates` and `min_class_ratio`.
+Built-in custom rules:
+
+| `function` | What it checks | `params` |
+|---|---|---|
+| `no_future_dates` | No date after today in the given columns (row level) | `columns: [...]` |
+| `min_class_ratio` | Every class of the target is at least `min_ratio` of the rows | `column`, `min_ratio` |
+| `freshness` | The newest date in a column is at most `max_age_days` old: catches a stale extract, such as a stuck ETL job or an old file delivered as new. Counted in calendar days from the day the gate runs, so a rerun on the same data months later fails | `column`, `max_age_days` |
+
+```yaml
+  - name: data_is_fresh
+    type: custom
+    function: freshness
+    params: { column: last_activity_date, max_age_days: 30 }
+    severity: CONDITIONAL GO
+```
 
 For a one-off rule, you can also write a plain pytest test with `@pytest.mark.severity("CONDITIONAL GO")`; see `test_02_business_rules.py`.
 
@@ -170,6 +184,7 @@ model_gate:
 | `segment_performance` | Performance bound in every categorical segment | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
 | `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split` |
+| `train_test_overlap` | Test rows that also appear in the train set (contamination), which make the test scores look better than they are. Matched on `id_columns` (the same customer on both sides), or on every column when left out (duplicated records). Uses the data before `drop_columns`, so ID columns the model does not see can be used | `id_columns`, `max_overlap_ratio` (default 0) |
 | `calibration` | Predicted probabilities match observed rates: Expected Calibration Error over equal-width probability bins (binary only). The HTML report draws it as a calibration chart with the bins as a table. | `max_ece`, `bins` (default 10), `split` |
 
 **Metrics by `task_type`:**
@@ -197,6 +212,19 @@ A metric that does not fit the task type (e.g. `roc_auc` for regression) stops t
       params: { metrics: [roc_auc], max_relative_degradation: 0.15 }
       severity: CONDITIONAL GO
 ```
+
+### Train / test contamination
+
+If the same customer (or the same record) is in both the train and the test set, the model has already seen part of the test: the scores look better than they will be in production, and every performance check passes. The default rules check this first:
+
+```yaml
+    - name: no_train_test_overlap
+      type: train_test_overlap
+      params: { id_columns: [customer_id], max_overlap_ratio: 0.0 }
+      severity: NO-GO
+```
+
+It happens most when train and test come from separate files (`train_path` / `test_path`), or when the data has several rows per customer and the random split puts the same customer on both sides. In that case split by customer before training and give the two files. If several rows per customer are expected and acceptable (e.g. a time-based split where the same customers return), relax `max_overlap_ratio` or match on whole rows by leaving `id_columns` out.
 
 ### Comparing with the production model
 

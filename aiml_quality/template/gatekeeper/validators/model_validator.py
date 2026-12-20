@@ -15,6 +15,7 @@ Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     leakage              A single column predicting the target suspiciously well (data leakage)
     calibration          Predicted probabilities match observed rates (ECE); binary only
     production_comparison  The new model is not worse than the one in production
+    train_test_overlap   Test rows (or IDs) that also appear in the train set (contamination)
 
 To add a check type: write a function and register it with @ModelValidator.register("type_name").
 
@@ -92,6 +93,7 @@ class ModelValidator:
         self.drop_columns = config.get("drop_columns") or []
         self._df = df
         self._model = None
+        self._raw_splits: tuple[pd.DataFrame, pd.DataFrame] | None = None
         self._splits: tuple[pd.DataFrame, pd.DataFrame] | None = None
         self._pred_cache: dict[str, dict[str, np.ndarray]] = {}
 
@@ -129,9 +131,10 @@ class ModelValidator:
         """Drops columns the model does not use (ids, dates, ...); the label is kept."""
         return df.drop(columns=[c for c in self.drop_columns if c in df.columns])
 
-    def splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """(train_df, test_df). Without separate files, the same split as train_sample_model.py is used."""
-        if self._splits is None:
+    def raw_splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """(train_df, test_df) with every column, ids and dates included.
+        Without separate files, the same split as train_sample_model.py is used."""
+        if self._raw_splits is None:
             cfg = self.config
             if cfg.get("train_path") and cfg.get("test_path"):
                 train_df = DataLoader(cfg["train_path"]).load()
@@ -140,6 +143,13 @@ class ModelValidator:
                 df = self._df if self._df is not None else DataLoader("data/processed_data.parquet").load()
                 test_df = df.sample(frac=cfg.get("test_size", 0.3), random_state=cfg.get("random_state", 42))
                 train_df = df.drop(test_df.index)
+            self._raw_splits = (train_df, test_df)
+        return self._raw_splits
+
+    def splits(self) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """(train_df, test_df) as the model sees them: drop_columns removed, the label kept."""
+        if self._splits is None:
+            train_df, test_df = self.raw_splits()
             self._splits = (self.prepare(train_df), self.prepare(test_df))
         return self._splits
 
@@ -388,3 +398,34 @@ def _production_comparison(
     )
     details.update({"production_model_path": production_model_path, "max_relative_degradation": max_relative_degradation})
     return not failures, message, details
+
+
+@ModelValidator.register("train_test_overlap")
+def _train_test_overlap(v: ModelValidator, id_columns: list[str] | None = None, max_overlap_ratio: float = 0.0):
+    """Test rows that also appear in the train set make the test scores look better than they are.
+    With id_columns the rows are matched on those columns (the same customer in both sets),
+    otherwise on every column (duplicated records). drop_columns do not matter here."""
+    train, test = v.raw_splits()
+    if id_columns:
+        missing = [c for c in id_columns if c not in train.columns or c not in test.columns]
+        if missing:
+            raise ValueError(f"id_columns not found in the train / test data: {missing}")
+        keys, what = list(id_columns), ", ".join(id_columns)
+    else:
+        keys, what = [c for c in test.columns if c in train.columns], "every column"
+    if test.empty:
+        raise NotApplicable("The test set is empty")
+    train_hash = set(pd.util.hash_pandas_object(train[keys], index=False))
+    in_train = pd.util.hash_pandas_object(test[keys], index=False).isin(train_hash).to_numpy()
+    overlap, rows = int(in_train.sum()), len(test)
+    ratio = overlap / rows
+    success = ratio <= max_overlap_ratio
+    sample = test.loc[in_train, keys].head(5).astype(str).to_dict("records")
+    message = (
+        f"{overlap}/{rows} test rows ({ratio * 100:.2f}%) also in the train set, matched on {what} "
+        f"(allowed {max_overlap_ratio * 100:.2f}%)"
+    )
+    return success, message, {
+        "matched_on": keys, "test_rows": rows, "overlapping_rows": overlap,
+        "overlap_ratio": round(ratio, 6), "max_overlap_ratio": max_overlap_ratio, "sample": sample,
+    }

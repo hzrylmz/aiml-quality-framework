@@ -24,6 +24,14 @@ model_gate:
   random_state: 42
 
   checks:
+    - name: no_train_test_overlap
+      # The same customer in train and test inflates the test scores (contamination).
+      # id_columns: match on these columns; leave it out to match identical rows.
+      # Several rows per customer are expected? Split by customer, or relax max_overlap_ratio.
+      type: train_test_overlap
+      params: { id_columns: [customer_id], max_overlap_ratio: 0.0 }
+      severity: NO-GO
+
     - name: test_performance_threshold
       type: performance
       params:
