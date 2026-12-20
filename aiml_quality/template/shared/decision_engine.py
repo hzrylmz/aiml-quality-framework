@@ -31,7 +31,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from shared.html_report import render_html
+from shared.html_report import evidence_rows, render_html
 
 SUPPORTED_FORMATS = ("json", "html", "md")
 STAMPED = re.compile(r"^gatekeeper_report_(\d{8}_\d{6})\.(json|html|md)$")
@@ -126,6 +126,22 @@ TEXT: dict[str, dict[str, str]] = {
         "partial_nodeid": "single tests selected",
         "partial_files": "only some test files selected",
         "partial_stopped": "run stopped early, {ran} of {total} tests ran",
+        "stages": "Decision by stage",
+        "not_run": "Not run",
+        "evidence": "Evidence",
+        "evidence_note": "What this decision was made on. The same SHA-256 fingerprint means the same file.",
+        "ev_file_rules": "Rules",
+        "ev_file_data": "Data",
+        "ev_file_model": "Model",
+        "ev_file_production_model": "Production model",
+        "ev_file_train_data": "Train data",
+        "ev_file_test_data": "Test data",
+        "ev_code": "Code (git)",
+        "ev_no_git": "not a git repository",
+        "ev_uncommitted": "uncommitted changes",
+        "ev_missing": "not found",
+        "ev_versions": "Versions",
+        "ev_command": "Command",
         "calibration": "Calibration",
         "cal_note": "Each point is a probability bin. On the dashed line the predicted probability matches the observed rate; "
         "above it the model under-predicts, below it over-predicts.",
@@ -183,6 +199,22 @@ TEXT: dict[str, dict[str, str]] = {
         "partial_nodeid": "tek tek testler seçildi",
         "partial_files": "test dosyalarının yalnızca bir kısmı seçildi",
         "partial_stopped": "koşu erken durdu, {total} testten {ran} tanesi çalıştı",
+        "stages": "Aşama bazlı karar",
+        "not_run": "Çalışmadı",
+        "evidence": "Kanıt",
+        "evidence_note": "Bu kararın dayandığı dosyalar ve sürümler. Aynı SHA-256 parmak izi aynı dosya demektir.",
+        "ev_file_rules": "Kurallar",
+        "ev_file_data": "Veri",
+        "ev_file_model": "Model",
+        "ev_file_production_model": "Canlıdaki model",
+        "ev_file_train_data": "Eğitim verisi",
+        "ev_file_test_data": "Test verisi",
+        "ev_code": "Kod (git)",
+        "ev_no_git": "git deposu değil",
+        "ev_uncommitted": "commit edilmemiş değişiklikler var",
+        "ev_missing": "bulunamadı",
+        "ev_versions": "Sürümler",
+        "ev_command": "Komut",
         "calibration": "Kalibrasyon",
         "cal_note": "Her nokta bir olasılık aralığıdır. Kesikli çizgi üzerinde tahmin edilen olasılık gözlenen orana eşittir; "
         "çizginin üstünde model olasılığı düşük, altında yüksek tahmin eder.",
@@ -236,6 +268,8 @@ class DecisionEngine:
         self.results: list[TestResult] = []
         # Set by the pytest hooks when the run does not cover the whole gate
         self.partial_reasons: list[str] = []
+        # Set by the pytest hooks: files, code and versions the decision was made on (shared/evidence.py)
+        self.evidence: dict[str, Any] = {}
 
     def t(self, key: str) -> str:
         return TEXT[self.language].get(key, key)
@@ -262,6 +296,22 @@ class DecisionEngine:
         if failures:
             return Decision.CONDITIONAL_GO
         return Decision.GO
+
+    def stage_decisions(self) -> dict[str, str]:
+        """The decision of each stage on its own, in run order; "NOT RUN" when all its tests were skipped."""
+        stages: dict[str, list[TestResult]] = {}
+        for r in self.results:
+            stages.setdefault(r.stage, []).append(r)
+        out = {}
+        for stage, results in stages.items():
+            failures = [r for r in results if r.is_failure]
+            if all(r.outcome == "skipped" for r in results):
+                out[stage] = "NOT RUN"
+            elif any(r.severity == Severity.NO_GO.value for r in failures):
+                out[stage] = Decision.NO_GO.value
+            else:
+                out[stage] = Decision.CONDITIONAL_GO.value if failures else Decision.GO.value
+        return out
 
     def exit_code(self) -> int:
         """0 = GO, 1 = NO-GO, 10 = CONDITIONAL GO."""
@@ -302,6 +352,8 @@ class DecisionEngine:
             "partial_reasons": list(self.partial_reasons),
             "partial_note": self.partial_note() if self.is_partial else "",
             "summary": self.summary(),
+            "stages": self.stage_decisions(),
+            "evidence": self.evidence,
             "blocking_failures": [asdict(r) for r in failures if r.severity == Severity.NO_GO.value],
             "conditional_failures": [asdict(r) for r in failures if r.severity == Severity.CONDITIONAL_GO.value],
             "skipped": [asdict(r) for r in self.results if r.outcome == "skipped"],
@@ -406,6 +458,12 @@ class DecisionEngine:
             f"| {s['total']} | {s['passed']} | {s['failed']} | {s['error']} | {s['skipped']} |",
             "",
         ]
+        if data.get("stages"):
+            lines.extend([f"## {t('stages')}", "", f"| {t('stage')} | {t('decision')} |", "|---|---|"])
+            for stage, decision in data["stages"].items():
+                name = t(f"stage_{stage}") if t(f"stage_{stage}") != f"stage_{stage}" else stage
+                lines.append(f"| {name} | {t('not_run') if decision == 'NOT RUN' else t(decision)} |")
+            lines.append("")
 
         def section(title: str, items: list[dict[str, Any]]) -> None:
             if not items:
@@ -433,4 +491,10 @@ class DecisionEngine:
                 f"{outcome_icon.get(r['outcome'], '')} {t(r['outcome'])} | {r['duration_s']:.2f} |"
             )
         lines.append("")
+        ev = data.get("evidence") or {}
+        if ev:
+            lines.extend([f"## {t('evidence')}", "", f"| | {t('evidence')} |", "|---|---|"])
+            for row, value in evidence_rows(ev, t):
+                lines.append(f"| {row} | {value} |")
+            lines.append("")
         return "\n".join(lines)

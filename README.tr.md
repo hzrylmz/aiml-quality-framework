@@ -109,7 +109,7 @@ gatekeeper/tests/test_03_model_gate.py::test_model_check[overfitting_gap] SKIPPE
 Karar : GO
 JSON  : reports/gatekeeper/latest_report.json
 HTML  : reports/gatekeeper/latest_report.html
-======================== 16 passed, 11 skipped in 1.50s ========================
+======================== 16 passed, 12 skipped in 1.50s ========================
 ```
 
 ### 🎬 Üç senaryoyu deneyin
@@ -117,7 +117,7 @@ HTML  : reports/gatekeeper/latest_report.html
 | Komut | Sonuç |
 |---|---|
 | `python create_sample_data.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model henüz olmadığı için model testleri `SKIPPED` geçer. |
-| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model kontrolleri de çalışır (27 test); yalnızca canlıdaki modelle karşılaştırma, canlıda bir model olana kadar `SKIPPED` olur. |
+| `python train_sample_model.py` → `pytest gatekeeper/tests` | 🟢 **GO**. Model kontrolleri de çalışır (28 test); yalnızca canlıdaki modelle karşılaştırma, canlıda bir model olana kadar `SKIPPED` olur. |
 | `python create_sample_data.py --inject-errors` → `pytest gatekeeper/tests` | 🔴 **NO-GO**. Tekrar eden ID, aralık dışı yaş ve gelecek tarih gibi hatalar yakalanır; veri zaten kapıdan geçemediği için model testleri `SKIPPED` olur. |
 
 ### 🔭 Watcher'ı deneyin
@@ -155,7 +155,7 @@ aiml-quality profile models/selected_model.pkl        # .pkl / .joblib bir model
 
 ### 📊 HTML rapor
 
-`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, son çalıştırmalar, ilgilenilmesi gerekenler, modelin kalibrasyon grafiği ve filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
+`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, aşama bazlı karar, son çalıştırmalar, ilgilenilmesi gerekenler, modelin kalibrasyon grafiği, filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller ve kanıt: kararın dayandığı veri, model ve kural dosyalarının parmak izleri, git commit'i ve kütüphane sürümleri. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML karar raporu önizlemesi" width="85%">

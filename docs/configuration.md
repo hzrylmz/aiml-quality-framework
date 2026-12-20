@@ -41,6 +41,19 @@ report:
 
 **Partial runs.** When only part of the gate runs (`-k`, `-m` or `--deselect` leave tests out, a single file or test is selected, or `-x` stops the run early), the decision is flagged as `PARTIAL RUN` in the terminal and in every report, and the reports are written to `partial_report.*` instead. `latest_report.*`, the timestamped copies and the run history are left untouched, so a quick `pytest -k age_range` can never publish a misleading GO. The next full run deletes `partial_report.*`. In JSON, `partial_run` (true / false) and `partial_reasons` tell you which kind of run it was.
 
+**Decision by stage.** Next to the overall decision, every report gives the decision of each stage on its own: `data_quality`, `business_rules`, `model_gate` (and `other` for plain pytest tests), each `GO`, `CONDITIONAL GO`, `NO-GO` or `NOT RUN` when all its tests were skipped. In JSON: `stages`. A reviewer sees at a glance whether the data or the model held the release back.
+
+**Evidence.** Every report records what the decision was made on, so it can be traced back later (in JSON: `evidence`; in HTML and Markdown: an Evidence section at the end):
+
+| Item | What is recorded |
+|---|---|
+| Rules, data, model, production model, train / test files | Path, SHA-256 fingerprint and size; "not found" when missing. The same fingerprint means the same bytes |
+| Code | Git commit and branch, and whether there were uncommitted changes (nothing outside a git repository) |
+| Versions | Python, the project template version (`.aiml-quality.json`), pandas, numpy, scikit-learn, Great Expectations, pytest |
+| Command | The pytest command that produced the report |
+
+Fingerprinting reads each file once; collecting the evidence can never fail the run. Keep the reports (CI artifacts, or `keep_last`) to keep the trail.
+
 `report.language` controls the HTML / Markdown reports and the terminal summary. The JSON `decision` field is always one of `GO`, `CONDITIONAL GO` or `NO-GO`, regardless of language; `decision_label` contains the translated label.
 
 ## Severity

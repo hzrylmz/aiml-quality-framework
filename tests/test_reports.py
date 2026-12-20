@@ -124,3 +124,43 @@ def test_json_report_has_no_nan(tmp_path: Path):
     data = json.loads((tmp_path / "latest_report.json").read_text(), parse_constant=lambda c: pytest.fail(c))
     details = data["results"][0]["details"]
     assert details == {"scores": {"roc_auc": None}, "ci": [None, 1.0]}
+
+
+def test_stage_decisions(tmp_path: Path):
+    engine = DecisionEngine(project_name="demo", output_dir=tmp_path)
+    engine.add(TestResult("a", "t::a", "data_quality", "passed", "NO-GO"))
+    engine.add(TestResult("b", "t::b", "business_rules", "failed", "CONDITIONAL GO"))
+    engine.add(TestResult("c", "t::c", "model_gate", "skipped", "NO-GO"))
+    assert engine.stage_decisions() == {"data_quality": "GO", "business_rules": "CONDITIONAL GO", "model_gate": "NOT RUN"}
+    engine.add(TestResult("d", "t::d", "model_gate", "error", "NO-GO"))
+    assert engine.stage_decisions()["model_gate"] == "NO-GO"
+
+
+def test_evidence_in_every_report(tmp_path: Path):
+    from shared.evidence import collect
+
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "gatekeeper_rules.yaml").write_text("x: 1\n")
+    (tmp_path / "data.csv").write_text("a\n1\n")
+    rules = {"dataset": {"path": "data.csv"}, "model_gate": {"model_path": "models/m.pkl", "checks": [
+        {"type": "production_comparison", "params": {}}]}}
+    ev = collect(rules, tmp_path, ["gatekeeper/tests"])
+    files = ev["files"]
+    import hashlib
+    assert files["data"]["sha256"] == hashlib.sha256(b"a\n1\n").hexdigest()
+    assert len(files["data"]["sha256"]) == 64 and files["data"]["size_bytes"] == 4
+    assert files["model"] == {"path": "models/m.pkl", "exists": False}
+    assert files["production_model"]["path"] == "models/production_model.pkl"
+    assert ev["code"] is None or "commit" in ev["code"]
+    assert "python" in ev["versions"] and ev["command"] == "pytest gatekeeper/tests"
+
+    engine = DecisionEngine(project_name="demo", output_dir=tmp_path / "out", formats=["json", "html", "md"])
+    engine.add(TestResult("a", "t::a", "data_quality", "passed", "NO-GO"))
+    engine.evidence = ev
+    engine.write_reports()
+    data = json.loads((tmp_path / "out" / "latest_report.json").read_text())
+    assert data["stages"] == {"data_quality": "GO"} and data["evidence"]["files"]["data"]["exists"]
+    short = files["data"]["sha256"][:12]
+    assert short in (tmp_path / "out" / "latest_report.html").read_text()
+    md = (tmp_path / "out" / "latest_report.md").read_text()
+    assert "## Evidence" in md and short in md and "## Decision by stage" in md

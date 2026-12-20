@@ -78,9 +78,9 @@ h1{margin:4px 0 0;font-size:26px;font-weight:700}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
 h2{font-size:17px;margin:28px 0 10px}
 .history{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px}
-.run{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border-radius:999px;background:var(--wash);color:var(--tone-ink);font-size:13px;font-weight:600;white-space:nowrap}
-.run svg{width:16px;height:16px;flex:none}
-.run small{font-weight:400;color:var(--ink-3)}
+.run,.st{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border-radius:999px;background:var(--wash);color:var(--tone-ink);font-size:13px;font-weight:600;white-space:nowrap}
+.run svg,.st svg{width:16px;height:16px;flex:none}
+.run small,.st small{font-weight:400;color:var(--ink-3)}
 .run.current{outline:2px solid var(--tone);outline-offset:1px}
 .issues{display:grid;gap:8px}
 .issue{display:flex;gap:12px;padding:12px 16px;border-left:4px solid var(--tone)}
@@ -129,6 +129,8 @@ svg.chart{display:block;width:100%;height:auto;fill:none;stroke:none;overflow:vi
 table.cal-table{font-size:13px}
 table.cal-table td,table.cal-table th{padding:6px 10px}
 table.cal-table td.num{color:var(--ink);display:table-cell}
+table.evidence th{text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink-2);white-space:nowrap;width:1%;vertical-align:top}
+table.evidence td.ev{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
 .hidden{display:none}
 .empty{padding:24px;text-align:center;color:var(--ink-3)}
 footer{margin-top:28px;color:var(--ink-3);font-size:12.5px;text-align:center}
@@ -197,6 +199,28 @@ JS = """
   });
 })();
 """
+
+
+def evidence_rows(ev: dict[str, Any], t) -> list[tuple[str, str]]:
+    """(label, text) rows of the evidence, shared by the HTML and Markdown reports."""
+    rows = []
+    for key, f in (ev.get("files") or {}).items():
+        label = t(f"ev_file_{key}") if t(f"ev_file_{key}") != f"ev_file_{key}" else key
+        if f.get("exists"):
+            rows.append((label, f"{f['path']} · sha256 {f['sha256'][:12]} · {f['size_bytes']:,} B"))
+        else:
+            rows.append((label, f"{f['path']} · {t('ev_missing')}"))
+    code = ev.get("code")
+    if code:
+        rows.append((t("ev_code"), f"{code['commit'][:12]} ({code['branch']})"
+                     + (f" · {t('ev_uncommitted')}" if code.get("uncommitted_changes") else "")))
+    elif "code" in ev:
+        rows.append((t("ev_code"), t("ev_no_git")))
+    if ev.get("versions"):
+        rows.append((t("ev_versions"), ", ".join(f"{k} {v}" for k, v in ev["versions"].items())))
+    if ev.get("command"):
+        rows.append((t("ev_command"), ev["command"]))
+    return rows
 
 
 def _status(outcome: str, t: Callable[[str], str]) -> str:
@@ -330,6 +354,29 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
             )
         history_html = f'<h2>{escape(t("history"))}</h2><div class="card history">{"".join(pills)}</div>'
 
+    # ---------------------------------------------------------------- stages
+    stages_html = ""
+    if data.get("stages"):
+        pills = []
+        for stage, decision in data["stages"].items():
+            s_tone, s_icon = DECISION_STYLE.get(decision, ("neutral", "skip"))
+            label = t("not_run") if decision == "NOT RUN" else t(decision)
+            pills.append(f'<span class="st tone-{s_tone}">{ICONS[s_icon]}{escape(_stage_name(stage, t))}'
+                         f"<small>{escape(label)}</small></span>")
+        stages_html = f'<h2>{escape(t("stages"))}</h2><div class="card history">{"".join(pills)}</div>'
+
+    # ---------------------------------------------------------------- evidence
+    evidence_html = ""
+    if data.get("evidence"):
+        rows = "".join(
+            f'<tr><th scope="row">{escape(label)}</th><td class="ev">{escape(value)}</td></tr>'
+            for label, value in evidence_rows(data["evidence"], t)
+        )
+        evidence_html = (
+            f'<h2>{escape(t("evidence"))}</h2><p class="cal-note">{escape(t("evidence_note"))}</p>'
+            f'<div class="card" style="overflow:auto"><table class="evidence"><tbody>{rows}</tbody></table></div>'
+        )
+
     # ---------------------------------------------------------------- issues
     issues_html = ""
     if blocking or conditional:
@@ -420,10 +467,12 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
 
   <div class="tiles">{tiles}</div>
   {dist}
+  {stages_html}
   {history_html}
   {issues_html}
   {calibration_html}
   {table}
+  {evidence_html}
 
   <footer>aiml-quality-framework · <a href="https://github.com/hzrylmz/aiml-quality-framework">github.com/hzrylmz/aiml-quality-framework</a></footer>
 </div>

@@ -4,6 +4,8 @@
 * Every test's outcome + severity is recorded in the DecisionEngine.
 * Runs that cover only part of the gate (-k, -m, a single file or test, -x) are
   marked as partial and written to partial_report.* instead of latest_report.*.
+* The report records the evidence of the decision (data / model / rules fingerprints, git commit,
+  versions; see shared/evidence.py) and the decision of each stage.
 * At the end of the session the decision report (JSON / HTML / Markdown) is written to reports/gatekeeper/
   and the exit code follows the decision: 0 = GO, 1 = NO-GO, 10 = CONDITIONAL GO.
 """
@@ -20,6 +22,7 @@ from gatekeeper.validators import BusinessValidator, GXValidator, ModelValidator
 from shared.config_loader import project_root
 from shared.data_loader import DataLoader
 from shared.decision_engine import DecisionEngine, TestResult
+from shared.evidence import collect as collect_evidence
 
 ENGINE_KEY = pytest.StashKey[DecisionEngine]()
 REPORT_PATHS_KEY = pytest.StashKey[dict]()
@@ -196,6 +199,10 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     if engine is None or not engine.results:
         return
     engine.partial_reasons = _partial_reasons(session, engine)
+    try:
+        engine.evidence = collect_evidence(load_rules(), project_root(), list(session.config.invocation_params.args))
+    except Exception as exc:  # noqa: BLE001 - evidence must never stop the report
+        engine.evidence = {"error": f"{type(exc).__name__}: {exc}"}
     session.config.stash[REPORT_PATHS_KEY] = engine.write_reports()
     # The decision's code only when the report accounts for every failure pytest counted;
     # otherwise (e.g. a collection error with --continue-on-collection-errors) pytest's own
