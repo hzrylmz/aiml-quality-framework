@@ -250,6 +250,7 @@ Ek kurallar:
 - Severity değeri tanımsız olan bir test başarısız olursa güvenli tarafta kalınır ve test `NO-GO` sayılır.
 - Hazırlık aşamasında oluşan hatalar da `NO-GO` sayılır (ör. veri dosyası yoksa).
 - Yeni model canlıdaki modelden kötü olmamalıdır (`production_comparison`); bu kontrol `models/production_model.pkl` oluşana kadar `SKIPPED` olur.
+- Performans eşikleri ve canlıdaki modelle karşılaştırma, %95 bootstrap güven aralığının kötümser ucuna göre değerlendirilir (`confidence`); küçük ya da şanslı bir test seti geçemez.
 - Test satırları eğitim verisinde de bulunmamalıdır (`train_test_overlap`, `customer_id`'ye göre); yoksa test skorları olduğundan iyi görünür.
 - Veri güncel olmalıdır: en yeni `last_activity_date` en fazla 30 gün önce olmalı (`freshness`, `KOŞULLU GO`).
 - Veri kalitesi veya iş kurallarında `NO-GO` ihlali varsa model testleri `SKIPPED` olur (`model_gate.require_data_go`, varsayılan olarak açık). `KOŞULLU GO` ihlalleri model testlerini engellemez.
@@ -388,7 +389,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 
 | `type` | Ne kontrol eder | Örnek parametreler |
 |---|---|---|
-| `performance` | Test setinde metrik eşikleri | `min: {roc_auc: 0.7}`, `max: {brier: 0.2}` |
+| `performance` | Test setinde metrik eşikleri; `confidence` verilirse bootstrap güven aralığının kötümser ucunda | `min: {roc_auc: 0.7}`, `max: {brier: 0.2}`, `confidence: 0.95` |
 | `train_test_gap` | Overfitting: train'den test'e göreli düşüş | `metrics: [roc_auc]`, `max_relative_degradation: 0.15` |
 | `feature_drift` | Train ile test arasında özellik dağılımı farkı (PSI) | `max_psi: 0.2` |
 | `label_drift` | Hedef dağılımı farkı (PSI) | `max_psi: 0.1` |
@@ -396,7 +397,7 @@ Model kontrolleri `model_gate.checks` altında tanımlanır:
 | `leakage` | Tek başına hedefi aşırı iyi tahmin eden kolon | `max_single_feature_auc: 0.95` |
 | `train_test_overlap` | Test verisindeki satırlar veya ID'ler eğitim verisinde de var mı (contamination)? `id_columns` verilmezse satırın tamamı karşılaştırılır | `id_columns: [customer_id]`, `max_overlap_ratio: 0.0` |
 | `calibration` | Tahmin edilen olasılıklar gözlenen oranlarla örtüşüyor mu (ECE, yalnızca ikili); HTML raporda grafik olarak çizilir | `max_ece: 0.05`, `bins: 10` |
-| `production_comparison` | Yeni model, aynı test verisinde canlıdaki modelden kötü mü? Canlıda model yokken atlanır | `metrics: [roc_auc]`, `max_relative_degradation: 0.02`, `production_model_path` |
+| `production_comparison` | Yeni model, aynı test verisinde canlıdaki modelden kötü mü? Canlıda model yokken atlanır | `metrics: [roc_auc]`, `max_relative_degradation: 0.02`, `production_model_path`, `confidence: 0.95` (iki model aynı örneklemlerle karşılaştırılır) |
 
 Desteklenen metrikler: `accuracy`, `balanced_accuracy`, `precision`, `recall`, `f1`, `f1_macro`, `roc_auc`, `log_loss`, `brier`, `r2`, `mae`, `rmse`, `mape`.
 

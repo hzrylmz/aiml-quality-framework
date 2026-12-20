@@ -17,6 +17,10 @@ Supported check types (configs/gatekeeper_rules.yaml -> model_gate.checks):
     production_comparison  The new model is not worse than the one in production
     train_test_overlap   Test rows (or IDs) that also appear in the train set (contamination)
 
+performance and production_comparison take an optional `confidence` (e.g. 0.95): the test rows
+are resampled with replacement (bootstrap) and the threshold is applied to the pessimistic end of
+the confidence interval, so a small test set cannot pass on luck.
+
 To add a check type: write a function and register it with @ModelValidator.register("type_name").
 
 SECURITY: loading pickle files can execute code. Only use models that you
@@ -26,6 +30,7 @@ trained yourself or that come from a source you trust.
 from __future__ import annotations
 
 import pickle
+import warnings
 from pathlib import Path
 from typing import Any, Callable
 
@@ -195,6 +200,36 @@ class ModelValidator:
             return float(fn(y, proba))
         return float(fn(y, pred))
 
+    def bootstrap(self, metric: str, *preds: dict[str, np.ndarray], n_bootstrap: int = 1000) -> np.ndarray:
+        """Scores of `metric` on n_bootstrap resamples of the rows, shape (resamples, len(preds)).
+        Several prediction sets (e.g. the new and the production model) get the same resampled
+        rows (paired bootstrap). Resamples a metric cannot be computed on (one class only) are left out."""
+        rng = np.random.default_rng(self.config.get("random_state", 42))
+        n, rows = len(preds[0]["y"]), []
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for _ in range(n_bootstrap):
+                idx = rng.integers(0, n, n)
+                try:
+                    rows.append([
+                        self.score(metric, p["y"][idx], p["pred"][idx], None if p["proba"] is None else p["proba"][idx])
+                        for p in preds
+                    ])
+                except ValueError:
+                    continue
+        if len(rows) < n_bootstrap / 2:
+            raise ValueError(f"Bootstrap of {metric!r} failed on most resamples: the test set is too small")
+        return np.asarray(rows)
+
+    @staticmethod
+    def interval(samples: np.ndarray, confidence: float) -> tuple[float, float]:
+        """Two-sided percentile interval."""
+        if not 0 < confidence < 1:
+            raise ValueError(f"confidence must be between 0 and 1 (e.g. 0.95), got {confidence!r}")
+        alpha = (1 - confidence) / 2
+        low, high = np.quantile(samples, [alpha, 1 - alpha])
+        return float(low), float(high)
+
     def score_split(self, metric: str, split: str) -> float:
         p = self.predictions(split)
         return self.score(metric, p["y"], p["pred"], p["proba"])
@@ -224,18 +259,46 @@ class ModelValidator:
 
 
 @ModelValidator.register("performance")
-def _performance(v: ModelValidator, min: dict | None = None, max: dict | None = None, split: str = "test"):
-    failures, scores = [], {}
+def _performance(
+    v: ModelValidator,
+    min: dict | None = None,
+    max: dict | None = None,
+    split: str = "test",
+    confidence: float | None = None,
+    n_bootstrap: int = 1000,
+):
+    """Metric thresholds. With confidence, a min limit applies to the lower end of the
+    bootstrap interval and a max limit to the upper end."""
+    failures, scores, intervals = [], {}, {}
+
+    def describe(metric: str) -> str:
+        text = f"{metric}={scores[metric]}"
+        if metric in intervals:
+            low, high = intervals[metric]
+            text += f" ({confidence:.0%} CI {low:.3f}–{high:.3f})"
+        return text
+
+    for metric in [*(min or {}), *(max or {})]:
+        if metric in scores:
+            continue
+        scores[metric] = round(v.score_split(metric, split), 4)
+        if confidence is not None:
+            p = v.predictions(split)
+            low, high = v.interval(v.bootstrap(metric, p, n_bootstrap=n_bootstrap)[:, 0], confidence)
+            intervals[metric] = [round(low, 4), round(high, 4)]
     for metric, limit in (min or {}).items():
-        scores[metric] = round(v.score_split(metric, split), 4)
-        if scores[metric] < limit:
-            failures.append(f"{metric}={scores[metric]} < {limit}")
+        value = intervals[metric][0] if metric in intervals else scores[metric]
+        if value < limit:
+            failures.append(describe(metric) + (f": lower bound < {limit}" if metric in intervals else f" < {limit}"))
     for metric, limit in (max or {}).items():
-        scores[metric] = round(v.score_split(metric, split), 4)
-        if scores[metric] > limit:
-            failures.append(f"{metric}={scores[metric]} > {limit}")
-    message = "; ".join(failures) if failures else ", ".join(f"{k}={s}" for k, s in scores.items())
-    return not failures, message, {"split": split, "scores": scores, "min": min, "max": max}
+        value = intervals[metric][1] if metric in intervals else scores[metric]
+        if value > limit:
+            failures.append(describe(metric) + (f": upper bound > {limit}" if metric in intervals else f" > {limit}"))
+    message = "; ".join(failures) if failures else ", ".join(describe(m) for m in scores)
+    details = {"split": split, "scores": scores, "min": min, "max": max}
+    if intervals:
+        details.update({"confidence": confidence, "intervals": intervals, "n_bootstrap": n_bootstrap})
+    return not failures, message, details
 
 
 @ModelValidator.register("train_test_gap")
@@ -373,8 +436,14 @@ def _production_comparison(
     production_model_path: str = "models/production_model.pkl",
     max_relative_degradation: float = 0.0,
     split: str = "test",
+    confidence: float | None = None,
+    n_bootstrap: int = 1000,
 ):
     """The new model must not be worse than the model in production on the same data.
+
+    With confidence, both models are scored on the same bootstrap resamples (paired) and the
+    pessimistic end of the relative change must stay within max_relative_degradation
+    (a non-inferiority test): a lucky test split cannot hide a worse model.
 
     Skipped while there is no production model (first release). After a release,
     copy the model that went live to production_model_path.
@@ -384,19 +453,28 @@ def _production_comparison(
         raise NotApplicable(f"No production model at {production_model_path} yet: nothing to compare with")
     production = v.load(path)
     new_p, prod_p = v.predictions(split), v.predict(production, split)
-    failures, details = [], {}
+    failures, lines, details = [], [], {}
     for metric in metrics:
         new = v.score(metric, new_p["y"], new_p["pred"], new_p["proba"])
         old = v.score(metric, prod_p["y"], prod_p["pred"], prod_p["proba"])
         higher_better = METRICS[metric][2]
-        change = (new - old) / abs(old or 1e-9) * (1 if higher_better else -1)   # > 0 means better
+        sign = 1 if higher_better else -1
+        change = (new - old) / abs(old or 1e-9) * sign   # > 0 means better
         details[metric] = {"new": round(new, 4), "production": round(old, 4), "relative_change": round(change, 4)}
-        if -change > max_relative_degradation:
-            failures.append(f"{metric}: new {new:.4f} vs production {old:.4f} ({change:+.1%})")
-    message = "; ".join(failures) if failures else ", ".join(
-        f"{m}: new {d['new']} vs production {d['production']} ({d['relative_change']:+.1%})" for m, d in details.items()
-    )
+        worst, text = change, f"{change:+.1%}"
+        if confidence is not None:
+            pairs = v.bootstrap(metric, new_p, prod_p, n_bootstrap=n_bootstrap)
+            changes = (pairs[:, 0] - pairs[:, 1]) / np.maximum(np.abs(pairs[:, 1]), 1e-9) * sign
+            worst, best = v.interval(changes, confidence)
+            details[metric]["change_interval"] = [round(worst, 4), round(best, 4)]
+            text += f", {confidence:.0%} CI {worst:+.1%} to {best:+.1%}"
+        lines.append(f"{metric}: new {new:.4f} vs production {old:.4f} ({text})")
+        if -worst > max_relative_degradation:
+            failures.append(lines[-1])
+    message = "; ".join(failures or lines)
     details.update({"production_model_path": production_model_path, "max_relative_degradation": max_relative_degradation})
+    if confidence is not None:
+        details.update({"confidence": confidence, "n_bootstrap": n_bootstrap})
     return not failures, message, details
 
 

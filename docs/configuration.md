@@ -177,13 +177,13 @@ model_gate:
 
 | `type` | What it checks | Parameters |
 |---|---|---|
-| `performance` | Metric thresholds on the test set | `min: {metric: value}`, `max: {metric: value}`, `split` |
+| `performance` | Metric thresholds on the test set; with `confidence`, on the pessimistic end of the bootstrap interval | `min: {metric: value}`, `max: {metric: value}`, `split`, `confidence`, `n_bootstrap` (default 1000) |
 | `train_test_gap` | Overfitting: relative degradation from train to test | `metrics: [...]`, `max_relative_degradation` |
 | `feature_drift` | Feature distribution shift between train and test (PSI) | `max_psi`, `columns`, `bins` |
 | `label_drift` | Target distribution shift (PSI) | `max_psi` |
 | `segment_performance` | Performance bound in every categorical segment | `metric`, `min_value` and / or `max_value`, `columns`, `min_segment_size` |
 | `leakage` | A single column that predicts the target suspiciously well (binary only) | `max_single_feature_auc` |
-| `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split` |
+| `production_comparison` | The new model is not worse than the production model on the same test data. Skipped until the production model file exists | `metrics`, `max_relative_degradation` (default 0), `production_model_path` (default `models/production_model.pkl`), `split`, `confidence`, `n_bootstrap` |
 | `train_test_overlap` | Test rows that also appear in the train set (contamination), which make the test scores look better than they are. Matched on `id_columns` (the same customer on both sides), or on every column when left out (duplicated records). Uses the data before `drop_columns`, so ID columns the model does not see can be used | `id_columns`, `max_overlap_ratio` (default 0) |
 | `calibration` | Predicted probabilities match observed rates: Expected Calibration Error over equal-width probability bins (binary only). The HTML report draws it as a calibration chart with the bins as a table. | `max_ece`, `bins` (default 10), `split` |
 
@@ -212,6 +212,24 @@ A metric that does not fit the task type (e.g. `roc_auc` for regression) stops t
       params: { metrics: [roc_auc], max_relative_degradation: 0.15 }
       severity: CONDITIONAL GO
 ```
+
+### Confidence intervals
+
+A score from one test set is an estimate: with 300 test rows, an AUC of 0.70 could just as well be 0.66 or 0.74. A threshold checked on the score alone can let a model through on a lucky split. Add `confidence` to `performance` or `production_comparison` and the check resamples the test rows with replacement (bootstrap, `n_bootstrap` times, seeded with `model_gate.random_state` so runs are repeatable) and applies the threshold to the pessimistic end of the interval:
+
+```yaml
+    - name: test_performance_threshold
+      type: performance
+      params:
+        min: { accuracy: 0.60, roc_auc: 0.65 }   # the lower end of the interval must clear these
+        confidence: 0.95
+      severity: NO-GO
+```
+
+- A `min` limit applies to the lower end of the interval, a `max` limit to the upper end. The report shows each score with its interval, e.g. `roc_auc=0.726 (95% CI 0.680–0.770)`.
+- In `production_comparison` both models are scored on the same resampled rows (paired bootstrap), which cancels out most of the noise of the test set. The new model passes when the pessimistic end of the relative change stays within `max_relative_degradation` (a non-inferiority test): `roc_auc: new 0.7260 vs production 0.7174 (+1.2%, 95% CI -0.1% to +2.5%)`.
+- A wide interval means the test set is too small to tell: add test data rather than lowering the threshold. Leave `confidence` out to compare the plain score, as before.
+- Each check with `confidence` takes about a second on a few thousand test rows.
 
 ### Train / test contamination
 

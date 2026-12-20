@@ -147,6 +147,9 @@ business_rules:
 #                           f1_macro, roc_auc, log_loss, brier
 #             multiclass -> the same except brier
 #             regression -> r2, mae, rmse, mape
+#    confidence (performance, production_comparison): the test rows are resampled
+#      (bootstrap) and the threshold applies to the pessimistic end of the interval,
+#      so a small or lucky test set cannot pass. Leave it out to use the plain score.
 #    Regression / multiclass model? See configs/examples/ for a ready model_gate block.
 # ---------------------------------------------------------------------
 model_gate:
@@ -178,6 +181,7 @@ model_gate:
       type: performance
       params:
         min: { accuracy: 0.60, roc_auc: 0.65 }
+        confidence: 0.95            # thresholds apply to the pessimistic end of the 95% interval
       severity: NO-GO
 
     - name: calibration_brier
@@ -226,4 +230,5 @@ model_gate:
         production_model_path: models/production_model.pkl
         metrics: [roc_auc, accuracy]
         max_relative_degradation: 0.02     # at most 2% worse than production
+        confidence: 0.95                   # ... even at the pessimistic end of the 95% interval
       severity: NO-GO

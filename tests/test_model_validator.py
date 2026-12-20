@@ -151,3 +151,72 @@ def test_train_test_overlap_by_id_and_by_row(tmp_path: Path):
 
     with pytest.raises(ValueError, match="id_columns not found"):
         check(df, id_columns=["no_such_column"])
+
+
+def binary_data(data: pd.DataFrame) -> pd.DataFrame:
+    return data.assign(y=(data["x"] + np.random.default_rng(2).normal(scale=0.5, size=len(data)) > 0).astype(int))
+
+
+def test_performance_confidence_uses_the_pessimistic_bound(data):
+    v = make_validator("binary", binary_data(data), LogisticRegression())
+
+    def check(**params):
+        return v.validate_check({"name": "perf", "type": "performance", "params": params})
+
+    first = check(min={"roc_auc": 0.5}, max={"brier": 0.5}, confidence=0.95)
+    assert first.success and "95% CI" in first.message
+    score = first.details["scores"]["roc_auc"]
+    low, high = first.details["intervals"]["roc_auc"]
+    assert low < score < high
+    assert check(min={"roc_auc": 0.5}, max={"brier": 0.5}, confidence=0.95).details == first.details  # reproducible
+
+    # A threshold just under the score passes on the point estimate, but not on the lower bound
+    limit = round(score - 0.005, 4)
+    assert check(min={"roc_auc": limit}).success
+    strict = check(min={"roc_auc": limit}, confidence=0.95)
+    assert not strict.success and "lower bound" in strict.message
+
+    brier = first.details["scores"]["brier"]
+    upper = check(max={"brier": round(brier + 0.002, 4)}, confidence=0.95)
+    assert not upper.success and "upper bound" in upper.message
+
+    with pytest.raises(ValueError, match="confidence must be between 0 and 1"):
+        check(min={"roc_auc": 0.5}, confidence=95)
+
+
+def test_production_comparison_with_paired_bootstrap(data, tmp_path: Path):
+    import pickle
+
+    from sklearn.dummy import DummyClassifier
+
+    binary = binary_data(data)
+    path = tmp_path / "production.pkl"
+    check = {"name": "prod", "type": "production_comparison",
+             "params": {"metrics": ["roc_auc"], "max_relative_degradation": 0.02,
+                        "production_model_path": str(path), "confidence": 0.95}}
+
+    v = make_validator("binary", binary, LogisticRegression())
+    pickle.dump(LogisticRegression().fit(binary[["x"]], binary["y"]), open(path, "wb"))
+    same = v.validate_check(check)                          # the same model: no difference at all
+    assert same.success and same.details["roc_auc"]["change_interval"] == [0.0, 0.0]
+
+    worse = make_validator("binary", binary, DummyClassifier(strategy="prior")).validate_check(check)
+    assert not worse.success and "95% CI" in worse.message
+
+    # Production uses x only, the new model x + noise: a small difference. With a margin between
+    # the point estimate and the pessimistic end, the plain check passes and the paired one fails.
+    from sklearn.compose import ColumnTransformer
+    from sklearn.pipeline import make_pipeline
+
+    only_x = make_pipeline(ColumnTransformer([("x", "passthrough", ["x"])]), LogisticRegression())
+    pickle.dump(only_x.fit(binary[["x", "noise"]], binary["y"]), open(path, "wb"))
+    new = make_validator("binary", binary, LogisticRegression())
+    new.features = lambda d: d[["x", "noise"]]
+    new._model = LogisticRegression().fit(binary[["x", "noise"]], binary["y"])
+    probe = new.validate_check(check).details["roc_auc"]
+    change, (low, high) = probe["relative_change"], probe["change_interval"]
+    assert low < change < high and low < 0
+    margin = round(-low / 2 if change >= 0 else (-change - low) / 2, 4)
+    params = {**check["params"], "max_relative_degradation": margin}
+    assert new.validate_check({**check, "params": {**params, "confidence": None}}).success
+    assert not new.validate_check({**check, "params": params}).success

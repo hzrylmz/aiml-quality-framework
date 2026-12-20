@@ -248,6 +248,7 @@ Additional rules:
 - A failed test without a severity is treated as `NO-GO` (fail safe).
 - Errors during test setup (e.g. a missing data file) also count as `NO-GO`.
 - A new model must not be worse than the one in production (`production_comparison`); this check is `SKIPPED` until `models/production_model.pkl` exists.
+- Performance thresholds and the comparison with production are checked on the pessimistic end of a 95% bootstrap confidence interval (`confidence`), so a small or lucky test set cannot pass.
 - Test rows must not also be in the train set (`train_test_overlap`, by `customer_id`): otherwise the test scores look better than they are.
 - The data must be recent: its newest `last_activity_date` at most 30 days old (`freshness`, `CONDITIONAL GO`).
 - If data quality or business rules have a `NO-GO` failure, the model tests are `SKIPPED` (`model_gate.require_data_go`, on by default). `CONDITIONAL GO` violations do not block them.
