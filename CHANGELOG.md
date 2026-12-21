@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.2
 
 - **Fix: `aiml-quality profile` stopped with "supplied range ... is not finite" when a numeric column had infinite values** (`inf` / `-inf`, typically a ratio divided by zero). The profile now reports them as a new alert (`infinite`: count and share) and computes the statistics and histogram from the finite values. The suggested range rule is built from the finite values, so it fails on the infinite ones until they are fixed at the source. Infinite values are no longer listed as allowed values. Found on a real project's data.
+
+**Upgrading from 0.6.1:** `pip install -U aiml-quality-framework`. The fix is in the `aiml-quality profile` command itself, so `aiml-quality upgrade` has nothing to change in your project.
 
 ## 0.6.1
 
