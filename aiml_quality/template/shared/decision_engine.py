@@ -464,9 +464,9 @@ class DecisionEngine:
         ]
         if data.get("stages"):
             lines.extend([f"## {t('stages')}", "", f"| {t('stage')} | {t('decision')} |", "|---|---|"])
-            for stage, decision in data["stages"].items():
+            for stage, stage_decision in data["stages"].items():
                 name = t(f"stage_{stage}") if t(f"stage_{stage}") != f"stage_{stage}" else stage
-                lines.append(f"| {name} | {t('not_run') if decision == 'NOT RUN' else t(decision)} |")
+                lines.append(f"| {name} | {t('not_run') if stage_decision == 'NOT RUN' else t(stage_decision)} |")
             lines.append("")
 
         def section(title: str, items: list[dict[str, Any]]) -> None:

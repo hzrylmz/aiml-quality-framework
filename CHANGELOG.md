@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- **Fix: the HTML report showed the last stage's decision at the top instead of the overall decision.** The loop that draws the "Decision by stage" pills reused the variable that holds the overall decision, so the large decision label and the browser tab title showed the decision of the last stage: "NOT RUN" when the data failed and the model tests were skipped, or **"GO" when the data was CONDITIONAL GO and the model GO**. The colour, the sentence under it, the terminal, the JSON, the Markdown report and the exit code were always right. Found while preparing the user guide; covered by a new test.
+
+**Upgrading from 0.6.0:** `pip install -U aiml-quality-framework`, then `aiml-quality upgrade` in your project (it updates `shared/html_report.py` and `shared/decision_engine.py`).
+
 ## 0.6.0
 
 - **Split by time:** `model_gate.time_column` (default `null`, a random split as before). With a date column, the newest `test_size` share of the rows is the test set and every train row is older, as when the model is trained on the past and used on the future. `train_sample_model.py` and the Gatekeeper now share one split function (`split_data`), so they cannot drift apart.

@@ -204,3 +204,22 @@ def test_one_unreadable_file_keeps_the_other_fingerprints_and_counts_as_changed(
     assert "sha256" in after["rules"] and "PermissionError" in after["data"]["error"]
     assert evidence.changed_files(before, after) == ["data"]
     assert evidence.changed_files(after, after) == ["data"]          # unreadable both times: not verified
+
+
+@pytest.mark.parametrize("stage_results, decision", [
+    ([("data_quality", "failed", "NO-GO"), ("model_gate", "skipped", "NO-GO")], "NO-GO"),
+    ([("data_quality", "failed", "CONDITIONAL GO"), ("model_gate", "passed", "NO-GO")], "CONDITIONAL GO"),
+    ([("data_quality", "passed", "NO-GO"), ("model_gate", "failed", "NO-GO")], "NO-GO"),
+])
+def test_hero_shows_the_overall_decision_not_the_last_stage(tmp_path: Path, stage_results, decision):
+    """0.6.0 bug: the stage loop overwrote the overall decision shown at the top of the HTML report."""
+    import re
+
+    engine = DecisionEngine(project_name="demo", output_dir=tmp_path)
+    for i, (stage, outcome, severity) in enumerate(stage_results):
+        engine.add(TestResult(f"r{i}", f"t::r{i}", stage, outcome, severity, "x"))
+    engine.write_reports()
+    html = (tmp_path / "latest_report.html").read_text(encoding="utf-8")
+    hero = re.search(r'<div class="value">([^<]*)', html).group(1)
+    assert hero == decision
+    assert re.search(r"<title>([^·<]*) ·", html).group(1).strip() == decision

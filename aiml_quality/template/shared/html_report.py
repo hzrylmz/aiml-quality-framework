@@ -364,9 +364,10 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
     stages_html = ""
     if data.get("stages"):
         pills = []
-        for stage, decision in data["stages"].items():
-            s_tone, s_icon = DECISION_STYLE.get(decision, ("neutral", "skip"))
-            label = t("not_run") if decision == "NOT RUN" else t(decision)
+        # stage_decision, not decision: that name holds the overall decision shown in the hero
+        for stage, stage_decision in data["stages"].items():
+            s_tone, s_icon = DECISION_STYLE.get(stage_decision, ("neutral", "skip"))
+            label = t("not_run") if stage_decision == "NOT RUN" else t(stage_decision)
             pills.append(f'<span class="st tone-{s_tone}">{ICONS[s_icon]}{escape(_stage_name(stage, t))}'
                          f"<small>{escape(label)}</small></span>")
         stages_html = f'<h2>{escape(t("stages"))}</h2><div class="card history">{"".join(pills)}</div>'
