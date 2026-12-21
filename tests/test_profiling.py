@@ -69,6 +69,21 @@ def test_duplicate_ids_and_future_dates_are_flagged(df):
     assert "future_dates" in alerts(p, "joined")
 
 
+def test_infinite_values_are_reported_not_a_crash():
+    """A ratio divided by zero gives inf: report it, keep the statistics finite, let the range rule catch it."""
+    ratio = pd.Series([0.5, 1.0, 2.0, np.inf, -np.inf, 1.5] * 5)
+    col = profile_column("ratio", ratio)
+    assert "infinite" in [a.code for a in col.alerts]
+    assert col.stats["infinite"] == 10 and col.stats["max"] == 2.0 and col.stats["min"] == 0.5
+    assert all(np.isfinite([b["from"] for b in col.histogram] + [b["to"] for b in col.histogram]))
+    df = pd.DataFrame({"ratio": ratio, "all_inf": [np.inf] * 30, "code": [1, 2, np.inf] * 10})
+    p = profile(df)
+    rules = {s.rule["name"]: s for s in suggest(p)}
+    assert rules["ratio_range"].rule["kwargs"]["max_value"] < 10 and "infinite" in rules["ratio_range"].why
+    assert np.inf not in rules["code_allowed_values"].rule["kwargs"]["value_set"]
+    assert "sonsuz" in render(p, suggest(p), None, language="tr")
+
+
 def test_datetime_histogram_uses_real_dates(df):
     col = profile_column("joined", df["joined"])
     assert col.histogram[0]["from"].startswith("2024-01")             # not 1970: microseconds handled

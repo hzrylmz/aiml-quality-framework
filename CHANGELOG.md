@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: `aiml-quality profile` stopped with "supplied range ... is not finite" when a numeric column had infinite values** (`inf` / `-inf`, typically a ratio divided by zero). The profile now reports them as a new alert (`infinite`: count and share) and computes the statistics and histogram from the finite values. The suggested range rule is built from the finite values, so it fails on the infinite ones until they are fixed at the source. Infinite values are no longer listed as allowed values. Found on a real project's data.
+
 ## 0.6.1
 
 - **Fix: the HTML report showed the last stage's decision at the top instead of the overall decision.** The loop that draws the "Decision by stage" pills reused the variable that holds the overall decision, so the large decision label and the browser tab title showed the decision of the last stage: "NOT RUN" when the data failed and the model tests were skipped, or **"GO" when the data was CONDITIONAL GO and the model GO**. The colour, the sentence under it, the terminal, the JSON, the Markdown report and the exit code were always right. Found while preparing the user guide; covered by a new test.

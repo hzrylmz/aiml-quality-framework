@@ -16,7 +16,7 @@ TOP_VALUES = 10
 RARE_SHARE = 0.02          # a category seen in fewer rows than this is reported as rare
 ALERT_CODES = (
     "duplicates", "high_missing", "constant", "identifier", "almost_unique", "high_cardinality",
-    "rare_values", "skewed", "zeros", "outliers", "future_dates",
+    "rare_values", "skewed", "zeros", "outliers", "future_dates", "infinite",
 )
 
 
@@ -129,6 +129,15 @@ def _histogram(values: np.ndarray, bins: int) -> list[dict[str, Any]]:
 
 def _numeric(col: ColumnProfile, values: pd.Series) -> None:
     v = values.astype(float).to_numpy()
+    # inf / -inf (often a division by zero) is reported, and left out of the statistics
+    infinite = int(np.isinf(v).sum())
+    if infinite:
+        col.alerts.append(Alert("infinite", col.name, {"n": infinite, "ratio": infinite / len(v)}))
+        v = v[np.isfinite(v)]
+    if len(v) == 0:
+        col.stats = {k: None for k in ("min", "max", "mean", "median", "std", "q1", "q3", "skew")}
+        col.stats.update(zeros=0, negatives=0, outliers=0, integer=False, infinite=infinite)
+        return
     q1, median, q3 = np.percentile(v, [25, 50, 75])
     iqr = q3 - q1
     outliers = int(((v < q1 - 1.5 * iqr) | (v > q3 + 1.5 * iqr)).sum()) if iqr > 0 else 0
@@ -138,12 +147,12 @@ def _numeric(col: ColumnProfile, values: pd.Series) -> None:
         "median": _number(median), "std": _number(v.std(ddof=1)) if len(v) > 1 else 0.0,
         "q1": _number(q1), "q3": _number(q3), "zeros": int((v == 0).sum()),
         "negatives": int((v < 0).sum()), "outliers": outliers, "integer": is_int,
-        "skew": _number(pd.Series(v).skew()) if len(v) > 2 else 0.0,
+        "skew": _number(pd.Series(v).skew()) if len(v) > 2 else 0.0, "infinite": infinite,
     }
     bins = min(HIST_BINS, col.distinct) if is_int else HIST_BINS
     col.histogram = _histogram(v, max(bins, 1))
     if col.distinct <= TOP_VALUES:   # few distinct numbers (e.g. a 0/1 target): also list them
-        counts = values.value_counts()
+        counts = values[np.isfinite(values.astype(float))].value_counts()
         col.top_values = [{"value": _number(k), "n": int(n)} for k, n in counts.items()]
 
 

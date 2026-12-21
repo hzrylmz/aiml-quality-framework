@@ -107,13 +107,16 @@ def _column_rules(col: ColumnProfile) -> list[Suggestion]:
         return out
 
     # ---------------------------------------------------------------- ranges
-    if col.kind == "numeric" and col.distinct > 1:
-        lo, hi = col.stats["min"], col.stats["max"]
+    lo, hi = col.stats.get("min"), col.stats.get("max")
+    if col.kind == "numeric" and lo is not None and col.distinct > 1:
         low, high = _nice_bounds(lo, hi, bool(col.stats["integer"]), non_negative=lo >= 0)
+        why = f"observed {lo:g} .. {hi:g}, widened by {RANGE_MARGIN:.0%} and rounded"
+        if col.stats.get("infinite"):
+            why += f"; {col.stats['infinite']} infinite value(s) today fail this rule: fix them at the source"
         out.append(Suggestion("data_quality", {
             "name": f"{slug}_range", "expectation": "expect_column_values_to_be_between",
             "kwargs": {"column": col.name, "min_value": low, "max_value": high}, "severity": "CONDITIONAL GO",
-        }, f"observed {lo:g} .. {hi:g}, widened by {RANGE_MARGIN:.0%} and rounded"))
+        }, why))
     return out
 
 
