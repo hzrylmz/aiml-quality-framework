@@ -155,7 +155,7 @@ aiml-quality profile models/selected_model.pkl        # .pkl / .joblib bir model
 
 ### 📊 HTML rapor
 
-`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, aşama bazlı karar, son çalıştırmalar, ilgilenilmesi gerekenler, modelin kalibrasyon grafiği, filtrelenebilir, aranabilir, ayrıntıları açılabilir tüm kontroller ve kanıt: kararın dayandığı veri, model ve kural dosyalarının parmak izleri, git commit'i ve kütüphane sürümleri. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
+`reports/gatekeeper/latest_report.html` dosyasını herhangi bir tarayıcıda açın: karar, özet, aşama bazlı karar, son çalıştırmalar, ilgilenilmesi gerekenler, "modele bir bakış" bölümü (sonuçlardan hesaplanan özet, güven aralıklarıyla eşiklere göre performans, eşiğe göre hata maliyeti), modelin kalibrasyon grafiği, filtrelenebilir ve aranabilir tüm kontroller (bir kontrole tıklayınca grafiği açılır: segmentler, dönemler, kayma, sızıntı, canlıdakiyle karşılaştırma) ve kanıt: kararın dayandığı veri, model ve kural dosyalarının parmak izleri, git commit'i ve kütüphane sürümleri. Tek ve bağımsız bir dosyadır (internetsiz ve CI artifact'i olarak çalışır), açık / koyu temanıza uyar.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML karar raporu önizlemesi" width="85%">
@@ -493,7 +493,8 @@ Yeni bir kontrol tipi eklemek için `model_validator.py` içinde bir fonksiyon y
 - [x] İş maliyeti ve eşik analizi
 - [x] Her raporda kanıt (parmak izleri, git commit'i, sürümler) ve aşama bazlı karar
 - [x] Watcher: alarm sahibi ve aksiyonu
-- [ ] Watcher: tahmin (prediction) drift'i ve canlı model performansı
+- [x] HTML raporda kontrol bazlı grafikler, maliyet eğrisi ve ölçümlerden hesaplanan özet
+- [ ] Watcher: her yeni veri partisinde veri kalitesi kuralları
 - [ ] Forecasting: horizon bazlı rolling backtest
 
 ## 🛠️ Geliştirme

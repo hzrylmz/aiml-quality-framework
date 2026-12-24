@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0
+
+- **Charts in the HTML report.** Clicking a result now opens a chart chosen by what the check measured, with the raw JSON kept under a collapsed "Raw details":
+  - performance: each metric as a dot with its 95% interval, the threshold and the area that fails it;
+  - segment and period performance: one row per group, the failing ones in red;
+  - feature drift and leakage: one row per column, highest first;
+  - production comparison: the change of each metric and segment with its interval and the allowed degradation;
+  - business cost: the cost per row at every threshold, with the threshold in use, the cheapest one and the two trivial policies.
+- **"Model at a glance" section** under the issues: a short summary computed from the results (the metric closest to its threshold, the weakest segment and period, the cost against the trivial policies, the largest drift, the change against production), the performance chart and the cost curve. Every sentence is a measured number; no text is generated.
+- `business_cost` details include `cost_curve`: the cost per row at thresholds 0.01 .. 0.99.
+- The report is still one self-contained file: the charts are inline SVG, it works offline, in dark mode and as a CI artifact.
+
+**Upgrading from 0.6.x:** `pip install -U aiml-quality-framework`, then `aiml-quality upgrade` in your project (it updates `shared/html_report.py`, `shared/decision_engine.py` and `gatekeeper/validators/model_validator.py`).
+
 ## 0.6.2
 
 - **Fix: `aiml-quality profile` stopped with "supplied range ... is not finite" when a numeric column had infinite values** (`inf` / `-inf`, typically a ratio divided by zero). The profile now reports them as a new alert (`infinite`: count and share) and computes the statistics and histogram from the finite values. The suggested range rule is built from the finite values, so it fails on the infinite ones until they are fixed at the source. Infinite values are no longer listed as allowed values. Found on a real project's data.

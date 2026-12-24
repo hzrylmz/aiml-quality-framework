@@ -153,7 +153,7 @@ The suggested rules describe the data **as it is today, including any errors it 
 
 ### 📊 The HTML report
 
-Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, the decision of each stage, recent runs, what needs attention, the model's calibration chart, every check with filters, search and expandable details, and the evidence: fingerprints of the data, model and rules, the git commit and library versions the decision was made on. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
+Open `reports/gatekeeper/latest_report.html` in any browser: decision, summary, the decision of each stage, recent runs, what needs attention, a "model at a glance" section (a summary computed from the results, performance against thresholds with confidence intervals, the cost of errors by threshold), the model's calibration chart, every check with filters and search, where clicking a check opens its chart (segments, periods, drift, leakage, production comparison), and the evidence: fingerprints of the data, model and rules, the git commit and library versions the decision was made on. It is a single self-contained file (works offline and as a CI artifact) and follows your light / dark theme.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/hzrylmz/aiml-quality-framework/main/docs/assets/report-preview.png" alt="HTML decision report preview" width="85%">
@@ -380,7 +380,8 @@ data_quality:
 - [x] Business cost and threshold analysis
 - [x] Evidence (fingerprints, git commit, versions) and decision by stage in every report
 - [x] Watcher: alert owner and action
-- [ ] Watcher: prediction drift and live model performance
+- [x] Charts per check, cost curve and a measured summary in the HTML report
+- [ ] Watcher: data quality rules on each new batch
 - [ ] Forecasting: rolling backtest by horizon
 
 ## 🛠️ Development
