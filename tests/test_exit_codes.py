@@ -154,3 +154,24 @@ def test_a_file_that_cannot_be_read_after_the_run_is_no_go(tmp_path: Path):
         pytest.skip("running as root: chmod 0 does not stop reads")
     assert run.returncode == 1, run.stdout[-1500:]
     assert data["decision"] == "NO-GO" and "model" in data["evidence"]["changed_during_run"]
+
+
+def test_empty_rule_section_is_skipped_with_a_plain_reason(tmp_path: Path):
+    """No business rules is allowed: the stage shows NOT RUN with a readable reason, not pytest's NOTSET row."""
+    project = tmp_path / "demo"
+    shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns("__pycache__", "*.parquet", "*.pkl"))
+    rules_file = project / "configs" / "gatekeeper_rules.yaml"
+    rules = yaml.safe_load(rules_file.read_text())
+    rules["business_rules"] = []
+    rules_file.write_text(yaml.safe_dump(rules, sort_keys=False))
+    subprocess.run([sys.executable, "create_sample_data.py"], cwd=project, check=True, capture_output=True)
+
+    run = subprocess.run([sys.executable, "-m", "pytest", "gatekeeper/tests/test_02_business_rules.py", "-q",
+                          "-p", "no:cacheprovider", "-k", "test_business_rule"],
+                         cwd=project, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout[-1500:]
+    data = json.loads((project / "reports" / "gatekeeper" / "partial_report.json").read_text())
+    rows = [r for r in data["results"] if r["stage"] == "business_rules"]
+    assert [(r["name"], r["outcome"]) for r in rows] == [("no_rules", "skipped")]
+    assert rows[0]["message"] == "No rules in the business_rules section of configs/gatekeeper_rules.yaml"
+    assert data["stages"]["business_rules"] == "NOT RUN"

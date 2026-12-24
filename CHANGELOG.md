@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An empty rule section (for example `business_rules: []`) now shows one skipped `no_rules` row, "No rules in the business_rules section of configs/gatekeeper_rules.yaml", instead of pytest's "got empty parameter set" row named NOTSET. The stage is still NOT RUN and the decision is unchanged.
+
 ## 0.7.0
 
 - **Charts in the HTML report.** Clicking a result now opens a chart chosen by what the check measured, with the raw JSON kept under a collapsed "Raw details":

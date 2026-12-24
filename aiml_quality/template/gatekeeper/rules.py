@@ -54,8 +54,14 @@ def rule_params(section: str) -> list:
     """Turns every rule in a YAML section into a pytest.param carrying a severity marker.
 
     The test id is the rule's 'name' -> used in reports and -k filters.
+    An empty section gives one skipped 'no_rules' test with a plain reason,
+    instead of pytest's "got empty parameter set" row named NOTSET.
     """
+    rules = load_rules().get(section) or []
+    if not rules:
+        return [pytest.param(None, id="no_rules", marks=pytest.mark.skip(
+            reason=f"No rules in the {section} section of {RULES_FILE}"))]
     return [
         pytest.param(rule, id=rule["name"], marks=pytest.mark.severity(rule.get("severity", "NO-GO")))
-        for rule in load_rules().get(section) or []
+        for rule in rules
     ]
