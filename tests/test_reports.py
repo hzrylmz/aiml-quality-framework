@@ -116,6 +116,33 @@ def test_calibration_chart_is_rendered(tmp_path: Path):
     assert 'class="card cal"' not in (tmp_path / "latest_report.html").read_text(encoding="utf-8")
 
 
+def test_check_charts_and_summary_are_rendered(tmp_path: Path):
+    """Performance, grouped, drift, cost and production results get a chart; the summary only uses measured numbers."""
+    engine = make_engine(tmp_path, language="tr")
+    engine.add(TestResult("perf", "t::perf", "model_gate", "passed", "NO-GO", "ok", details={
+        "split": "test", "scores": {"roc_auc": 0.72}, "min": {"roc_auc": 0.65}, "max": None,
+        "intervals": {"roc_auc": [0.68, 0.76]}}))
+    engine.add(TestResult("seg", "t::seg", "model_gate", "failed", "CONDITIONAL GO", "x", details={
+        "segments": {"a": {"n": 50, "roc_auc": 0.7}, "b": {"n": 40, "roc_auc": 0.5}},
+        "not_measured": {}, "min_value": 0.55, "max_value": None}))
+    engine.add(TestResult("drift", "t::drift", "model_gate", "passed", "CONDITIONAL GO", "x", details={
+        "psi": {"age": 0.03, "income": 0.01}, "no_values": [], "max_psi": 0.2}))
+    engine.add(TestResult("cost", "t::cost", "model_gate", "passed", "CONDITIONAL GO", "x", details={
+        "threshold": 0.3, "cost_per_row": 4.9, "act_on_none": 7.0, "act_on_all": 7.6, "best_threshold": 0.28,
+        "best_cost_per_row": 4.4, "cost_curve": [[g / 100, 5.0] for g in range(1, 100)]}))
+    engine.add(TestResult("prod", "t::prod", "model_gate", "passed", "NO-GO", "x", details={
+        "roc_auc": {"new": 0.72, "production": 0.70, "relative_change": 0.03, "change_interval": [0.01, 0.05]},
+        "max_relative_degradation": 0.02}))
+    engine.write_reports()
+    html = (tmp_path / "latest_report.html").read_text(encoding="utf-8")
+    assert "Modele bir bakış" in html and "Karar eşiğine göre hata maliyeti" in html
+    assert html.count('class="cal-plot viz"') == 2 + 5          # glance (performance, cost) + one per check
+    assert 'class="dot bad"' in html                           # segment b fails its threshold
+    assert "En zayıf segment: b, roc_auc 0.5 (n=40)" in html
+    assert "roc_auc 0.72; eşiğin (0.65) 0.07 üzerinde" in html
+    assert "+3.0%" in html and "Ham detaylar (JSON)" in html
+
+
 def test_json_report_has_no_nan(tmp_path: Path):
     engine = DecisionEngine(project_name="demo", output_dir=tmp_path)
     engine.add(TestResult("auc", "t::auc", "model_gate", "failed", "NO-GO", "roc_auc=nan",
