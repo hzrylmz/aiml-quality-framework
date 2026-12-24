@@ -437,6 +437,8 @@ def test_business_cost(tmp_path: Path):
     assert not at_half.success and "acting on every row" in at_half.message   # 11 >= 6
     best = at_half.details["best_threshold"]
     assert 0.2 < best <= 0.3 and at_half.details["best_cost_per_row"] == 2.0  # all 4 caught, 2 false alarms (0.7, 0.4)
+    curve = dict((th, c) for th, c in at_half.details["cost_curve"])      # cost per row at 0.01 .. 0.99
+    assert len(curve) == 99 and curve[0.5] == 11.0 and curve[0.25] == 2.0 and curve[0.99] == 40.0
 
     assert check(threshold=0.25).success
     assert not check(threshold=0.25, max_cost_per_row=1.5).success     # it costs 2.0

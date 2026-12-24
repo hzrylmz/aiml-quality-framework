@@ -131,6 +131,24 @@ table.cal-table td,table.cal-table th{padding:6px 10px}
 table.cal-table td.num{color:var(--ink);display:table-cell}
 table.evidence th{text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink-2);white-space:nowrap;width:1%;vertical-align:top}
 table.evidence td.ev{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
+.viz{max-width:760px;margin:6px 0 4px}
+.chart .fail{fill:var(--critical-wash)}
+.chart .ci{stroke:var(--series);stroke-width:3;opacity:.45}
+.chart .dot.bad{fill:var(--critical)}
+.chart .row-label{fill:var(--ink-2);font-size:12px}
+.chart .row-value{fill:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
+.chart .mark{fill:var(--ink);stroke:var(--surface);stroke-width:2}
+.chart .mark.best{fill:var(--good)}
+.chart .mark-line{stroke:var(--ink-3);stroke-width:1;stroke-dasharray:2 3}
+.viz-legend{margin:2px 0 0 56px}
+.viz-legend i.mark{background:var(--ink)}
+.viz-legend i.mark-best{background:var(--good)}
+.summary{padding:14px 18px;margin-bottom:12px}
+.summary ul{margin:6px 0 0;padding-left:20px;color:var(--ink-2)}
+.summary li{margin:3px 0}
+details.raw{margin-top:8px}
+details.raw summary{cursor:pointer;color:var(--ink-3);font-size:13px;margin-bottom:6px}
+tr.detail td{padding-top:6px}
 .hidden{display:none}
 .empty{padding:24px;text-align:center;color:var(--ink-3)}
 footer{margin-top:28px;color:var(--ink-3);font-size:12.5px;text-align:center}
@@ -294,6 +312,274 @@ def _calibration_chart(r: dict[str, Any], t: Callable[[str], str]) -> str:
     )
 
 
+# ---------------------------------------------------------------- check charts
+def _n(v: float) -> str:
+    """Short number for chart labels."""
+    return f"{v:.3g}" if abs(v) < 1000 else f"{v:,.0f}"
+
+
+def _pct(v: float) -> str:
+    return f"{v * 100:+.1f}%"
+
+
+def _nice_range(lo: float, hi: float, n: int = 4) -> tuple[float, float, list[float]]:
+    """Round [lo, hi] outwards to a readable step and return (lo, hi, ticks)."""
+    import math
+    span = (hi - lo) or abs(hi) or 1.0
+    raw = span / n
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    lo, hi = math.floor(lo / step + 1e-9) * step, math.ceil(hi / step - 1e-9) * step
+    ticks = [round(lo + i * step, 10) for i in range(int(round((hi - lo) / step)) + 1)]
+    return lo, hi, ticks
+
+
+def _dot_chart(rows: list[dict[str, Any]], t: Callable[[str], str], fmt: Callable[[float], str] = _n,
+               label: str = "") -> str:
+    """One row per value: a dot, an optional interval line and the area that fails the threshold.
+
+    rows: {label, value, low?, high?, min?, max?, ok}
+    """
+    if not rows:
+        return ""
+    nums = [v for r in rows for v in (r["value"], r.get("low"), r.get("high"), r.get("min"), r.get("max"))
+            if v is not None]
+    lo, hi = min(nums), max(nums)
+    pad = (hi - lo) * 0.15 or 0.05
+    lo, hi = lo - pad, hi + pad
+    if min(nums) >= 0:
+        lo = max(lo, 0.0)
+    if max(nums) <= 1 and min(nums) >= 0:
+        hi = min(hi, 1.0)
+    lo, hi, ticks = _nice_range(lo, hi)
+    w, left, right, top, row_h = 720, 230, 70, 26, 30
+    h = top + row_h * len(rows) + 34
+    x = lambda v: left + (v - lo) / ((hi - lo) or 1) * (w - left - right)  # noqa: E731
+    parts = []
+    for v in ticks:
+        parts.append(f'<line class="grid" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top - 6}" y2="{h - 30}"/>')
+        parts.append(f'<text class="tick" x="{x(v):.1f}" y="{h - 12}" text-anchor="middle">{escape(fmt(v))}</text>')
+    shared_min = {r.get("min") for r in rows}
+    shared_max = {r.get("max") for r in rows}
+    for i, r in enumerate(rows):
+        cy = top + row_h * i + row_h / 2
+        y0 = cy - row_h / 2 + 3
+        if r.get("min") is not None:
+            parts.append(f'<rect class="fail" x="{x(lo):.1f}" y="{y0:.1f}" width="{x(r["min"]) - x(lo):.1f}" height="{row_h - 6}"/>')
+        if r.get("max") is not None:
+            parts.append(f'<rect class="fail" x="{x(r["max"]):.1f}" y="{y0:.1f}" width="{x(hi) - x(r["max"]):.1f}" height="{row_h - 6}"/>')
+        text = str(r["label"])
+        text = text if len(text) <= 34 else text[:33] + "…"      # the full label is in the tooltip
+        parts.append(f'<text class="row-label" x="{left - 12}" y="{cy + 4:.1f}" text-anchor="end">{escape(text)}</text>')
+        if r.get("low") is not None and r.get("high") is not None:
+            parts.append(f'<line class="ci" x1="{x(r["low"]):.1f}" x2="{x(r["high"]):.1f}" y1="{cy:.1f}" y2="{cy:.1f}"/>')
+        tip = f'{r["label"]}: {fmt(r["value"])}'
+        if r.get("low") is not None and r.get("high") is not None:
+            tip += f' (95% {fmt(r["low"])} – {fmt(r["high"])})'
+        for key, sign in (("min", "≥"), ("max", "≤")):
+            if r.get(key) is not None:
+                tip += f' · {t("threshold")} {sign} {fmt(r[key])}'
+        cls = "dot" if r.get("ok", True) else "dot bad"
+        parts.append(
+            f'<circle class="hit" cx="{x(r["value"]):.1f}" cy="{cy:.1f}" r="12" tabindex="0" data-tip="{escape(tip)}">'
+            f'<title>{escape(tip)}</title></circle><circle class="{cls}" cx="{x(r["value"]):.1f}" cy="{cy:.1f}" r="5.5"/>'
+        )
+        parts.append(f'<text class="row-value" x="{w - right + 10}" y="{cy + 4:.1f}">{escape(fmt(r["value"]))}</text>')
+    # one dashed line when every row shares the same threshold
+    for bound in (shared_min, shared_max):
+        if len(bound) == 1 and None not in bound:
+            b = bound.pop()
+            parts.append(f'<line class="ref" x1="{x(b):.1f}" x2="{x(b):.1f}" y1="{top - 10}" y2="{h - 30}"/>')
+            parts.append(f'<text class="ref-label" x="{x(b):.1f}" y="{top - 14}" text-anchor="middle">'
+                         f'{escape(t("threshold"))} {escape(fmt(b))}</text>')
+    return (f'<div class="cal-plot viz"><svg class="chart" viewBox="0 0 {w} {h}" role="img" aria-label="{escape(label)}">'
+            f'{"".join(parts)}</svg><div class="tip hidden" role="status"></div></div>')
+
+
+def _cost_chart(d: dict[str, Any], t: Callable[[str], str]) -> str:
+    curve = d.get("cost_curve")
+    if not curve:
+        return ""
+    w, h, left, right, top, bottom = 680, 300, 56, 150, 16, 44
+    ys = [c for _, c in curve] + [d["act_on_none"], d["act_on_all"]]
+    lo, hi, ticks = _nice_range(min(ys + [0.0]), max(ys) * 1.05 or 1.0)
+    x = lambda v: left + v * (w - left - right)  # noqa: E731
+    y = lambda v: h - bottom - (v - lo) / ((hi - lo) or 1) * (h - top - bottom)  # noqa: E731
+    parts = []
+    for v in ticks:
+        parts.append(f'<line class="grid" x1="{x(0)}" x2="{x(1)}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>')
+        parts.append(f'<text class="tick" x="{x(0) - 8}" y="{y(v) + 4:.1f}" text-anchor="end">{escape(_n(v))}</text>')
+    for v in (0, 0.25, 0.5, 0.75, 1):
+        parts.append(f'<text class="tick" x="{x(v):.1f}" y="{h - bottom + 18}" text-anchor="middle">{v:g}</text>')
+    parts.append(f'<text class="axis-title" x="{x(0.5):.1f}" y="{h - 6}" text-anchor="middle">{escape(t("cost_x"))}</text>')
+    parts.append(f'<text class="axis-title" transform="translate(14 {y((lo + hi) / 2):.1f}) rotate(-90)" '
+                 f'text-anchor="middle">{escape(t("cost_y"))}</text>')
+    for key, label in (("act_on_none", "act_none"), ("act_on_all", "act_all")):
+        parts.append(f'<line class="ref" x1="{x(0)}" x2="{x(1)}" y1="{y(d[key]):.1f}" y2="{y(d[key]):.1f}"/>')
+        parts.append(f'<text class="ref-label" x="{x(1) + 8}" y="{y(d[key]) + 4:.1f}">{escape(t(label))} {escape(_n(d[key]))}</text>')
+    pts = " ".join(f"{x(g):.1f},{y(c):.1f}" for g, c in curve)
+    parts.append(f'<polyline class="line" points="{pts}"/>')
+    marks = [(d["threshold"], d["cost_per_row"], "cost_current", "mark")]
+    if d.get("best_threshold") is not None:
+        marks.append((d["best_threshold"], d["best_cost_per_row"], "cost_best", "mark best"))
+    legend = []
+    for th, cost, key, cls in marks:
+        tip = f'{t(key)}: {th:g} · {t("cost_y")} {cost:.2f}'
+        parts.append(f'<line class="mark-line" x1="{x(th):.1f}" x2="{x(th):.1f}" y1="{top}" y2="{h - bottom}"/>')
+        parts.append(f'<circle class="hit" cx="{x(th):.1f}" cy="{y(cost):.1f}" r="12" tabindex="0" data-tip="{escape(tip)}">'
+                     f'<title>{escape(tip)}</title></circle><circle class="{cls}" cx="{x(th):.1f}" cy="{y(cost):.1f}" r="6"/>')
+        legend.append(f'<span><i class="{cls.replace(" ", "-")}"></i>{escape(t(key))}: {th:g} → {cost:.2f}</span>')
+    label = f'{t("cost_title")}: {d["cost_per_row"]} @ {d["threshold"]}'
+    return (f'<div class="cal-plot viz"><svg class="chart" viewBox="0 0 {w} {h}" role="img" aria-label="{escape(label)}">'
+            f'{"".join(parts)}</svg><div class="tip hidden" role="status"></div>'
+            f'<div class="legend viz-legend">{"".join(legend)}</div></div>')
+
+
+def _check_chart(r: dict[str, Any], t: Callable[[str], str]) -> str:
+    """The chart for one check, chosen by the shape of its details; '' when there is none."""
+    d = r.get("details") or {}
+    ok = r["outcome"] != "failed"
+    if "scores" in d and (d.get("min") or d.get("max")):
+        rows = []
+        for metric, value in d["scores"].items():
+            low, high = (d.get("intervals") or {}).get(metric, (None, None))
+            mn, mx = (d.get("min") or {}).get(metric), (d.get("max") or {}).get(metric)
+            bad = (mn is not None and (low if low is not None else value) < mn) or \
+                  (mx is not None and (high if high is not None else value) > mx)
+            rows.append({"label": metric, "value": value, "low": low, "high": high, "min": mn, "max": mx, "ok": not bad})
+        note = t("viz_note") if d.get("intervals") else t("viz_note_plain")
+        return f'<p class="cal-note">{escape(note)}</p>' + _dot_chart(rows, t, label=r["name"])
+    for what in ("segments", "periods"):
+        if isinstance(d.get(what), dict) and d[what]:
+            groups = d[what].items() if what == "segments" else sorted(d[what].items())
+            rows = []
+            for name, g in groups:
+                metric = next(k for k in g if k != "n")
+                value = g[metric]
+                bad = (d.get("min_value") is not None and value < d["min_value"]) or \
+                      (d.get("max_value") is not None and value > d["max_value"])
+                rows.append({"label": f"{name} (n={g['n']})", "value": value, "min": d.get("min_value"),
+                             "max": d.get("max_value"), "ok": not bad})
+            return f'<p class="cal-note">{escape(t("viz_note_plain"))}</p>' + _dot_chart(rows, t, label=r["name"])
+    for key, limit in (("psi", "max_psi"), ("single_feature_auc", "max")):
+        if isinstance(d.get(key), dict) and d[key]:
+            items = sorted(d[key].items(), key=lambda kv: -kv[1])[:15]
+            rows = [{"label": c, "value": v, "max": d.get(limit), "ok": d.get(limit) is None or v <= d[limit]}
+                    for c, v in items]
+            return f'<p class="cal-note">{escape(t("viz_note_plain"))}</p>' + _dot_chart(rows, t, label=r["name"])
+    if "cost_curve" in d:
+        return f'<p class="cal-note">{escape(t("cost_note"))}</p>' + _cost_chart(d, t)
+    if "max_relative_degradation" in d:
+        margin = -d["max_relative_degradation"]
+        rows = []
+        for metric, m in d.items():
+            if not isinstance(m, dict) or "relative_change" not in m:
+                continue
+            low, high = (m.get("change_interval") or (None, None))
+            # overall: the pessimistic end must clear the margin; a segment fails only when even its
+            # optimistic end is beyond it (as in production_comparison)
+            rows.append({"label": metric, "value": m["relative_change"], "low": low, "high": high, "min": margin,
+                         "ok": (low if low is not None else m["relative_change"]) >= margin})
+            for seg, sm in (m.get("segments") or {}).items():
+                slow, shigh = (sm.get("change_interval") or (None, None))
+                rows.append({"label": f"{metric} · {seg}", "value": sm["relative_change"], "low": slow, "high": shigh,
+                             "min": margin, "ok": (shigh if shigh is not None else sm["relative_change"]) >= margin})
+        if rows:
+            return f'<p class="cal-note">{escape(t("viz_note"))}</p>' + _dot_chart(rows, t, fmt=_pct, label=r["name"])
+    return ""
+
+
+def _summary(data: dict[str, Any], t: Callable[[str], str]) -> list[str]:
+    """A few sentences computed from the results: no text is generated, every number is measured."""
+    out: list[str] = []
+    measured = [r for r in data["results"] if r["outcome"] in ("passed", "failed")]
+    if data.get("stages", {}).get("model_gate") == "NOT RUN":
+        out.append(t("sum_not_run"))
+    # performance: the metric closest to its threshold
+    closest = None
+    for r in measured:
+        d = r.get("details") or {}
+        if "scores" not in d:
+            continue
+        for metric, value in d["scores"].items():
+            low, high = (d.get("intervals") or {}).get(metric, (None, None))
+            for bound, sign in (((d.get("min") or {}).get(metric), 1), ((d.get("max") or {}).get(metric), -1)):
+                if bound is None:
+                    continue
+                edge = (low if sign == 1 else high)
+                margin = (value - bound) * sign
+                if closest is None or margin < closest[0]:
+                    closest = (margin, metric, value, bound, edge, sign)
+    if closest:
+        margin, metric, value, bound, edge, sign = closest
+        side = t("above") if value >= bound else t("below")
+        key = "sum_perf" if edge is not None else "sum_perf_plain"
+        out.append(t(key).format(metric=metric, value=_n(value), margin=_n(abs(margin)), side=side,
+                                 bound=_n(bound), low=_n(edge) if edge is not None else ""))
+    for r in measured:
+        d = r.get("details") or {}
+        for what in ("segments", "periods"):
+            groups = d.get(what)
+            if isinstance(groups, dict) and groups and d.get("min_value") is not None:
+                name, g = min(groups.items(), key=lambda kv: next(v for k, v in kv[1].items() if k != "n"))
+                metric = next(k for k in g if k != "n")
+                out.append(t("sum_segment").format(what=t(what[:-1]), label=name, metric=metric, value=_n(g[metric]),
+                                                   n=g["n"], bound=_n(d["min_value"])))
+                break
+    for r in measured:
+        d = r.get("details") or {}
+        if "cost_curve" in d:
+            baseline = min(d["act_on_none"], d["act_on_all"])
+            if d["cost_per_row"] < baseline:
+                out.append(t("sum_cost").format(threshold=d["threshold"], cost=f'{d["cost_per_row"]:.2f}',
+                                                baseline=f"{baseline:.2f}",
+                                                saving=f"{(1 - d['cost_per_row'] / baseline) * 100:.0f}%" if baseline else "—"))
+            else:
+                out.append(t("sum_cost_worse").format(threshold=d["threshold"], cost=f'{d["cost_per_row"]:.2f}',
+                                                      baseline=f"{baseline:.2f}"))
+            if d.get("best_threshold") is not None and d["best_threshold"] != d["threshold"]:
+                out.append(t("sum_cost_best").format(best=d["best_threshold"], best_cost=f'{d["best_cost_per_row"]:.2f}'))
+            break
+    for r in measured:
+        d = r.get("details") or {}
+        if isinstance(d.get("psi"), dict) and d["psi"]:
+            col, v = max(d["psi"].items(), key=lambda kv: kv[1])
+            out.append(t("sum_drift").format(column=col, value=_n(v), limit=_n(d["max_psi"])))
+            break
+    for r in measured:
+        d = r.get("details") or {}
+        if "max_relative_degradation" in d:
+            for metric, m in d.items():
+                if isinstance(m, dict) and "relative_change" in m:
+                    low, high = m.get("change_interval") or (m["relative_change"], m["relative_change"])
+                    out.append(t("sum_prod").format(metric=metric, change=_pct(m["relative_change"]),
+                                                    low=_pct(low), high=_pct(high)))
+                    break
+            break
+    return out
+
+
+def _glance(data: dict[str, Any], t: Callable[[str], str]) -> str:
+    """Summary sentences plus the two charts people ask about first: performance and cost."""
+    measured = [r for r in data["results"] if r["outcome"] in ("passed", "failed")]
+    sentences = _summary(data, t)
+    blocks = []
+    if sentences:
+        items = "".join(f"<li>{escape(x)}</li>" for x in sentences)
+        blocks.append(f'<div class="card summary"><b>{escape(t("summary"))}</b><ul>{items}</ul></div>')
+    perf = next((r for r in measured if "scores" in (r.get("details") or {}) and (r["details"].get("intervals"))), None)
+    if perf:
+        blocks.append(f'<div class="card cal"><div class="cal-head"><b>{escape(t("perf_title"))}</b>'
+                      f'<span class="ece">{escape(perf["name"])}</span>{_status(perf["outcome"], t)}</div>'
+                      f'{_check_chart(perf, t)}</div>')
+    cost = next((r for r in measured if "cost_curve" in (r.get("details") or {})), None)
+    if cost:
+        blocks.append(f'<div class="card cal"><div class="cal-head"><b>{escape(t("cost_title"))}</b>'
+                      f'<span class="ece">{escape(cost["name"])}</span>{_status(cost["outcome"], t)}</div>'
+                      f'{_check_chart(cost, t)}</div>')
+    return f'<h2>{escape(t("glance"))}</h2>{"".join(blocks)}' if blocks else ""
+
+
 def _stage_name(stage: str, t: Callable[[str], str]) -> str:
     key = f"stage_{stage}"
     label = t(key)
@@ -425,7 +711,8 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
             f"<td>{_status(r['outcome'], t)}</td><td><b>{escape(r['name'])}</b></td>"
             f"<td>{_severity(r['severity'], t, active=r['outcome'] in ('failed', 'error'))}</td>"
             f'<td class="msg">{escape(r["message"] or "—")}</td><td class="num">{r["duration_s"]:.2f}s</td></tr>'
-            f'<tr class="detail hidden" id="d{idx}"><td colspan="5"><pre>{escape(detail)}</pre></td></tr>'
+            f'<tr class="detail hidden" id="d{idx}"><td colspan="5">{_check_chart(r, t)}'
+            f'<details class="raw"><summary>{escape(t("raw_details"))}</summary><pre>{escape(detail)}</pre></details></td></tr>'
         )
     counts = {"all": s["total"], "failed": failed, "passed": s["passed"], "skipped": s["skipped"]}
     chips = "".join(
@@ -477,6 +764,7 @@ def render_html(data: dict[str, Any], t: Callable[[str], str], history: list[dic
   {stages_html}
   {history_html}
   {issues_html}
+  {_glance(data, t)}
   {calibration_html}
   {table}
   {evidence_html}

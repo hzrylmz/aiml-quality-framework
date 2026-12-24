@@ -782,6 +782,14 @@ def _business_cost(
     if not 0 < best_threshold < 1 or act_on_none < best_cost:
         best_threshold, best_cost = None, min(act_on_none, best_cost)
 
+    # Cost at thresholds 0.01 .. 0.99, for the cost curve in the HTML report
+    grid = np.round(np.arange(1, 100) / 100, 2)
+    acts = np.searchsorted(-ranked, -grid, side="right")            # rows with proba >= each grid value
+    tp_g = np.r_[0, np.cumsum(hits)][acts]
+    fp_g = acts - tp_g
+    curve_g = (tp_g * costs[0] + fp_g * costs[1] + (positives - tp_g) * costs[2] + (n - positives - fp_g) * costs[3]) / n
+    cost_curve = [[float(g), round(float(c), 4)] for g, c in zip(grid, curve_g)]
+
     problems = []
     baseline = min(act_on_none, act_on_all)
     if cost >= baseline:
@@ -802,5 +810,5 @@ def _business_cost(
         "best_threshold": best_threshold, "best_cost_per_row": round(best_cost, 4),
         "costs": {"true_positive": costs[0], "false_positive": costs[1],
                   "false_negative": costs[2], "true_negative": costs[3]},
-        "max_cost_per_row": max_cost_per_row,
+        "max_cost_per_row": max_cost_per_row, "cost_curve": cost_curve,
     }
